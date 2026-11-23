@@ -688,7 +688,7 @@ resource "local_file" "hola" {
       <li><strong>Backend remoto con locking:</strong> PostgreSQL en Docker con el backend <code>pg</code> (bloque 11) o HCP Terraform.</li>
       <li><strong>Secretos:</strong> Vault en modo desarrollo dentro de Docker (bloque 12).</li>
       <li><strong>HCP Terraform:</strong> el plan Free cuesta 0 € hasta 500 recursos gestionados. <code>terraform_data</code>, <code>null_resource</code> y los data sources no cuentan para ese límite (bloque 14).</li>
-      <li><strong>AWS (opcional):</strong> solo para el proyecto final. Si no quieres cuenta, usa LocalStack o el proyecto alternativo con <code>kind</code> que se propone allí.</li>
+      <li><strong>AWS (opcional):</strong> solo para el proyecto final. Si no quieres cuenta, usa <a href="#aws-emulator">AWS Emulator</a>, LocalStack o el proyecto alternativo con <code>kind</code> que se propone allí.</li>
     </ul>
   </div>
 
@@ -700,7 +700,65 @@ export AWS_PROFILE=tf-lab           # Terraform la recoge automáticamente
 aws sts get-caller-identity         # comprueba quién eres antes de aplicar nada
 </script>
   <div class="note warn"><span class="lbl">Antes de tocar una nube real</span>
-    <p>Crea una alerta de presupuesto (AWS Budgets, por ejemplo de 5 USD), usa una cuenta de pruebas separada y ejecuta <code>terraform destroy</code> al terminar cada sesión. Si prefieres no gastar nada, <a href="https://www.localstack.cloud" target="_blank" rel="noopener">LocalStack</a> emula muchos servicios de AWS en tu máquina.</p>
+    <p>Crea una alerta de presupuesto (AWS Budgets, por ejemplo de 5 USD), usa una cuenta de pruebas separada y ejecuta <code>terraform destroy</code> al terminar cada sesión. Si prefieres no gastar nada, usa <a href="#aws-emulator">AWS Emulator</a> (siguiente apartado) o <a href="https://www.localstack.cloud" target="_blank" rel="noopener">LocalStack</a>, que emulan la API de AWS en tu máquina.</p>
+  </div>
+
+  <h3 id="aws-emulator">Practicar AWS gratis con AWS Emulator</h3>
+  <p><a href="https://github.com/aws/aws-emulator" target="_blank" rel="noopener">AWS Emulator</a> es un emulador local de la API de AWS publicado por la propia AWS. Responde en <code>https://127.0.0.1:9297</code> como si fuera AWS: Terraform crea VPCs, subredes, security groups, instancias y buckets, y el state, el plan y el <code>destroy</code> funcionan igual. No hay cuenta, ni factura, ni riesgo de dejarte algo encendido.</p>
+<script type="text/x-code" data-lang="sh" data-file="terminal">
+# Instalar (Debian/Ubuntu amd64; hay .rpm y Docker en la documentación)
+curl -fsSLo aws-emulator.deb https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator_amd64.deb
+sudo apt-get install -y ./aws-emulator.deb
+# Sin sudo: dpkg-deb -x aws-emulator.deb ./pkg  →  ./pkg/opt/aws-emulator/bin/aws-emulator
+
+# Arrancar en una terminal aparte (-t off desactiva la telemetría, activa por defecto)
+aws-emulator -t off
+</script>
+  <p>Al arrancar genera unas credenciales falsas y un certificado propio en <code>~/.aws/emulator/9297/</code>. En la terminal donde vayas a usar Terraform, apunta el SDK de AWS hacia él:</p>
+<script type="text/x-code" data-lang="sh" data-file="terminal">
+export AWS_ENDPOINT_URL=https://127.0.0.1:9297
+export AWS_SHARED_CREDENTIALS_FILE=~/.aws/emulator/9297/emulator_credentials
+export AWS_CONFIG_FILE=~/.aws/emulator/9297/config
+export AWS_CA_BUNDLE=~/.aws/emulator/9297/ca.pem   # confía en su certificado autofirmado
+export AWS_EC2_METADATA_DISABLED=true
+export AWS_REGION=us-east-1
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
+</script>
+  <p>El código Terraform es el mismo que usarías contra AWS real, con dos ajustes:</p>
+<script type="text/x-code" data-lang="hcl" data-file="main.tf">
+terraform {
+  required_providers {
+    # Con la 6.x falla aws_s3_bucket: lee las etiquetas por S3 Control,
+    # que antepone el ID de cuenta al host (000000000000.127.0.0.1).
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+provider "aws" {
+  region            = "us-east-1"
+  s3_use_path_style = true # buckets en la ruta, no en el subdominio
+}
+
+# ... aws_vpc, aws_subnet y data "aws_ami" como siempre
+
+resource "aws_instance" "web" {
+  ami           = data.aws_ami.al2023.id
+  instance_type = "t3.micro"
+  subnet_id     = aws_subnet.public.id
+  # El emulador no deduce la zona a partir de la subred: indícala.
+  availability_zone = aws_subnet.public.availability_zone
+}
+</script>
+  <p>Con eso, una configuración con VPC, subred, internet gateway, tabla de rutas, security group, instancia EC2 y bucket S3 con versionado completa <code>apply</code>, un <code>plan</code> posterior sin cambios y <code>destroy</code>. La cuenta es siempre <code>000000000000</code> y los IDs son deterministas (<code>vpc-000000000000000a7</code>, <code>i-00000000000000001</code>).</p>
+  <div class="note warn"><span class="lbl">Qué no puede hacer</span>
+    <ul>
+      <li><strong>Solo emula la API.</strong> Una instancia EC2 recibe ID e IP pública, pero no arranca ninguna máquina: no hay SSH, <code>user_data</code> ni servidor web al que hacer <code>curl</code>. Tampoco hay clúster EKS real.</li>
+      <li><strong>No evalúa políticas IAM</strong>: un permiso mal escrito no fallará aquí y sí en AWS.</li>
+      <li><strong>Todo vive en memoria.</strong> Si reinicias el emulador, borra también el <code>terraform.tfstate</code> local o Terraform buscará recursos que ya no existen.</li>
+      <li><strong>Una sola cuenta y una sola región.</strong></li>
+      <li><strong>No es AWS.</strong> Algunas operaciones son stubs o devuelven errores distintos. Si algo falla de forma rara, sospecha también del emulador. Probado con el emulador v1.0.583 y el provider AWS 5.100 (noviembre de 2026); el proyecto publica versiones casi a diario.</li>
+    </ul>
+    <p>Úsalo para aprender HCL, el state, los módulos, <code>for_each</code> y los backends. Para comprobar que una aplicación responde de verdad, usa AWS real con la alerta de presupuesto, o <code>kind</code> si lo que practicas es Kubernetes.</p>
   </div>
 
   <h3>Estructura de un proyecto y qué va a git</h3>
@@ -1150,7 +1208,7 @@ resource "aws_instance" "app" {
     <h3>Practica</h3>
     <ol>
       <li>Con la lista de infraestructura del bloque 01, dibuja el grafo: ¿qué se podría crear en paralelo?</li>
-      <li>En AWS (o LocalStack): crea una VPC, dos subredes en zonas distintas, un security group que permita el puerto 80 y una instancia Ubuntu con un data source <code>aws_ami</code>. Ejecuta <code>terraform graph</code>.</li>
+      <li>En AWS (o <a href="#aws-emulator">AWS Emulator</a>): crea una VPC, dos subredes en zonas distintas, un security group que permita el puerto 80 y una instancia Ubuntu con un data source <code>aws_ami</code>. Ejecuta <code>terraform graph</code>.</li>
       <li>Lee la página de <code>aws_s3_bucket</code> en el Registry y localiza qué argumento obliga a reemplazar el bucket si cambia.
         <details class="sol"><summary>Ver solución</summary>
           <p><code>bucket</code> (el nombre). En S3 no se puede renombrar un bucket, así que cambiarlo implica crear uno nuevo y borrar el antiguo, con sus datos. Buen candidato para <code>prevent_destroy</code> (bloque 09).</p>
@@ -2946,7 +3004,7 @@ resource "terraform_data" "app" {
       <p class="done-when">Hecho cuando el coste diario vuelve a cero.</p></div>
   </div>
   <div class="note"><span class="lbl">Sin cuenta de AWS</span>
-    <p>Haz el mismo proyecto con <a href="https://docs.localstack.cloud/user-guide/integrations/terraform/" target="_blank" rel="noopener">LocalStack y tflocal</a>, o cambia de dominio: un clúster local con <code>kind</code> y los providers <code>kubernetes</code> y <code>helm</code> desplegando nginx en dos namespaces (dev y prod). Los conceptos son exactamente los mismos.</p>
+    <p>Valida el código del mismo proyecto con <a href="#aws-emulator">AWS Emulator</a> o <a href="https://docs.localstack.cloud/user-guide/integrations/terraform/" target="_blank" rel="noopener">LocalStack y tflocal</a> (crean los recursos, pero no arrancan máquinas), o cambia de dominio: un clúster local con <code>kind</code> y los providers <code>kubernetes</code> y <code>helm</code> desplegando nginx en dos namespaces (dev y prod). Los conceptos son exactamente los mismos.</p>
   </div>
   <button type="button" class="done-btn" data-block="b-proj" aria-pressed="false">Marcar bloque como completado</button>
 </section>
