@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mountain Car con Q-Learning</title>
+<script src="../atlas.js"></script>
+<meta name="description" content="Guía para resolver Mountain Car con Q-Learning tabular en Google Colab: entorno, MDP, discretización, actualización Q y ε-greedy, experimentos, evaluación y análisis. Simulador, entrenador en el navegador y soluciones tras spoilers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a trail guide, calm and practical
+   IDEA a mountain trail guidebook: each step is a stage of the climb, the car is the hiker
+   PICTURE live Mountain Car simulator in a night-blue valley, with a phase plot beside it
+   COLOUR night sky #16324f band, sand hill #e9b949, flag yellow #f5c518, actions blue/grey/red
+   TYPE Barlow Condensed (trail-sign lettering) + Barlow
+   LAYOUT laptop: title band, sim 2fr + phase/stats 1fr; steps as text|interactive pairs. Phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1620);--ink:light-dark(#13202c,#e6edf3);--mut:light-dark(#5b6873,#9aabb9);--sky:light-dark(#16324f,#0a1a2a);--sky2:light-dark(#24496d,#14304a);--sand:#e9b949;--sand2:#c58f2a;--flag:#f5c518;--pan:light-dark(#f4f1ea,#15212d);--line:light-dark(#d8d2c6,#2a3a49);--L:#2f7de1;--N:#9aa3ad;--R:#e5432d;--code:light-dark(#0f1b26,#081019)}
+:root{--accent:var(--sand2);--surface:var(--pan);--atlas-scroll:var(--flag)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.4vw,38px)}h3{font-size:21px;margin-top:1.1em}
+p{margin:.4em 0 .8em;max-width:68ch}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--sky);color:#eef4fa}
+.hero p{color:#c5d4e2}
+.hgrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:18px;margin-top:18px}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.sim{min-height:380px;border-radius:14px;overflow:hidden;background:linear-gradient(#0e2238,#24496d)}
+.side{display:grid;gap:12px;align-content:start}
+.phase{min-height:240px;background:#0e2238;border-radius:14px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{background:#0e2238;border-radius:10px;padding:8px 12px}
+.stat b{display:block;font:600 22px "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:#fff}
+.stat span{font-size:13px;color:#9fb4c8}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--pan);color:var(--ink);cursor:pointer;font-weight:600}
+button:hover{filter:brightness(1.06)}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--flag);outline-offset:2px}
+button[aria-pressed=true]{background:var(--flag);color:#13202c;border-color:var(--flag)}
+.hero button{background:#1f3f60;border-color:#34597d;color:#eef4fa}
+.hero button[aria-pressed=true]{background:var(--flag);color:#13202c}
+.push{width:56px;font-size:20px;padding:0}
+.msg{min-height:1.6em;font-weight:600;color:var(--flag);margin:10px 0 0}
+nav.steps{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.steps .in{display:flex;align-items:center;gap:8px;padding:6px max(5vw,16px);max-width:1240px;margin:0 auto}
+nav.steps .scroll{display:flex;gap:4px;overflow-x:auto;flex:1}
+.mhead{display:none}
+nav.steps a{flex:none;text-decoration:none;padding:8px 12px;border-radius:8px;font-weight:600;font-size:15px}
+nav.steps a:hover{background:var(--pan)}
+section.step{border-bottom:1px solid var(--line)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+.num{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--sand);color:#13202c;font:700 22px "Barlow Condensed",sans-serif;margin-right:10px;vertical-align:middle}
+.task{background:var(--pan);border-left:4px solid var(--sand);padding:10px 14px;border-radius:0 10px 10px 0;margin:10px 0}
+ul.tips{padding-left:1.2em;margin:.4em 0}ul.tips li{margin:.35em 0}
+.panel{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h3{margin-top:0}
+.muted{color:var(--mut);font-size:14px}
+details.spoiler{margin-top:18px;border:2px dashed var(--sand2);border-radius:12px;padding:0 16px}
+details.spoiler>summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-weight:600;color:var(--sand2);list-style:none}
+details.spoiler>summary::before{content:"▸";margin-right:8px;transition:transform .2s}
+details.spoiler[open]>summary::before{transform:rotate(90deg)}
+details.spoiler[open]{padding-bottom:14px}
+pre{background:var(--code);color:#d8e4ee;padding:14px;border-radius:10px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;margin:8px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;overflow-wrap:anywhere}
+.cell{position:relative}.cell .cp{position:absolute;top:6px;right:6px;min-height:32px;padding:0 10px;font-size:13px;background:#1f3f60;color:#e6edf3;border-color:#34597d}
+.cell .lab{font-size:13px;color:var(--mut);margin-top:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.loop{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;text-align:center}
+.box{border-radius:12px;padding:14px 10px;font-weight:600}
+.box.ag{background:var(--sand);color:#13202c}.box.en{background:var(--sky);color:#eef4fa}
+.arrows{display:grid;gap:10px;font-size:14px}
+.arrows div{padding:6px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+label.f{display:grid;gap:4px;font-size:14px;font-weight:600}
+label.f input,label.f select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+input[type=range]{width:100%;accent-color:var(--sand2);min-height:32px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px}
+.calc{font-variant-numeric:tabular-nums;font-size:15px;line-height:1.8;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}
+.calc b{font-size:20px}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:6.5em minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:14px}
+.bar i{display:block;height:22px;border-radius:5px;transition:width .3s}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.presets button{min-height:38px;font-size:14px;padding:0 12px}
+.prog{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;width:0;background:var(--sand2)}
+.chart{min-height:300px}
+.pmap{min-height:330px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;margin-top:6px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.check li{list-style:none;margin:.5em 0}.check{padding:0}
+.check label{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.check input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--sand2)}
+.outline{display:grid;gap:6px}
+.outline div{display:grid;grid-template-columns:minmax(0,1fr) 5em;gap:8px;padding:8px 12px;background:var(--pan);border-radius:8px}
+.outline div span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mut)}
+svg text{font:13px Barlow,sans-serif}
+@media(max-width:900px){.hgrid,.pair{grid-template-columns:minmax(0,1fr)}.side{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:768px){.mhead{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20;height:calc(48px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 16px 0;background:var(--sky);color:#eef4fa;font:700 18px "Barlow Condensed",sans-serif}.mhead-theme{margin-left:auto}.mhead .theme-toggle{width:34px;height:34px;font-size:16px}nav.steps{top:calc(48px + env(safe-area-inset-top,0px))}nav.steps .theme-slot{display:none}html{scroll-padding-top:120px}}
+@media(max-width:600px){.side{grid-template-columns:minmax(0,1fr)}.sim{min-height:300px}table{font-size:13px}th,td{padding:6px 4px}.loop{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="mhead">Mountain Car · Q-Learning<span class="mhead-theme" data-atlas-theme></span></div>
+<header class="band hero">
+<div class="wrap">
+<h1>Mountain Car con Q-Learning, paso a paso</h1>
+<p>El motor del coche no basta para subir directamente: tiene que balancearse para coger inercia. Pruébalo tú mismo con <b>←</b> y <b>→</b> o con los botones, y después mira cómo lo resuelve cada política.</p>
+<div class="hgrid">
+ <div>
+  <div class="fig sim"><svg id="simSvg" role="img" aria-label="Simulador de Mountain Car"></svg></div>
+  <div class="ctrl" role="group" aria-label="Política">
+   <button data-mode="manual">Manual</button>
+   <button data-mode="random">Aleatoria</button>
+   <button data-mode="right">Siempre →</button>
+   <button data-mode="follow">Empujar a favor de la velocidad</button>
+   <button data-mode="agent" id="agentBtn" disabled>Agente entrenado</button>
+  </div>
+  <div class="ctrl">
+   <button class="push" id="pL" aria-label="Empujar a la izquierda">←</button>
+   <button class="push" id="pR" aria-label="Empujar a la derecha">→</button>
+   <button id="play">Pausa</button>
+   <button id="reset">Reiniciar episodio</button>
+  </div>
+  <p class="msg" id="simMsg" aria-live="polite"></p>
+ </div>
+ <div class="side">
+  <div class="fig phase"><svg id="phaseSvg" role="img" aria-label="Espacio de fases: posición frente a velocidad"></svg></div>
+  <div class="stats">
+   <div class="stat"><span>Paso</span><b id="sT">0</b></div>
+   <div class="stat"><span>Recompensa acumulada</span><b id="sR">0</b></div>
+   <div class="stat"><span>Posición</span><b id="sP">–</b></div>
+   <div class="stat"><span>Velocidad</span><b id="sV">–</b></div>
+  </div>
+  <p class="muted" style="color:#9fb4c8;margin:0">Derecha: el espacio de fases. Cada punto es un estado (posición, velocidad). Una política que aprovecha la inercia dibuja una espiral que se abre hacia la meta.</p>
+ </div>
+</div>
+</div>
+</header>
+
+<nav class="steps" aria-label="Pasos"><div class="in"><div class="scroll">
+<a href="#paso0">0 · Colab</a><a href="#paso1">1 · Entorno</a><a href="#paso2">2 · MDP</a><a href="#paso3">3 · Discretizar</a><a href="#paso4">4 · Q-Learning</a><a href="#paso5">5 · Experimentos</a><a href="#paso6">6 · Evaluar</a><a href="#paso7">7 · Analizar</a><a href="#entrega">Entrega</a>
+</div><span class="theme-slot" data-atlas-theme></span></div></nav>
+
+<main>
+<!-- PASO 0 -->
+<section class="step band" id="paso0"><div class="wrap pair">
+<div>
+<h2><span class="num">0</span>Prepara el notebook en Colab</h2>
+<p>Antes de escribir nada de RL, deja el notebook listo para que <b>se pueda ejecutar desde cero</b> (la entrega lo exige). Organízalo con celdas de texto que sigan los 7 pasos del enunciado: luego el informe sale casi solo.</p>
+<ul class="tips">
+<li>Primera celda: instalación e imports. La versión de <code>gymnasium</code> la imprimes y la citas en el informe (lo pide el anexo).</li>
+<li>Para Q-Learning tabular basta con CPU. No cambies el entorno de ejecución a GPU: no aporta nada.</li>
+<li>Define una constante <code>SEED</code> arriba del todo y úsala en todas partes.</li>
+<li>Antes de entregar: <i>Entorno de ejecución → Desconectar y eliminar entorno de ejecución</i> y después <i>Ejecutar todo</i>. Si llega al final sin errores, es reproducible.</li>
+<li>Descárgalo con <i>Archivo → Descargar → Descargar .ipynb</i>. Guarda las figuras con <code>plt.savefig(...)</code> para pegarlas en el PDF.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Estructura recomendada del notebook</h3>
+<table><tbody>
+<tr><td>Celda de texto</td><td>Título, autor, objetivo en 2 líneas</td></tr>
+<tr><td>Código</td><td>Instalación, imports, <code>SEED</code>, versiones</td></tr>
+<tr><td>§1 Entorno</td><td>Espacios, recompensa, línea base aleatoria</td></tr>
+<tr><td>§2 MDP</td><td>Solo texto (Markdown)</td></tr>
+<tr><td>§3 Discretización</td><td>Función <code>discretize</code> + justificación</td></tr>
+<tr><td>§4 Agente</td><td><code>choose_action</code>, <code>train</code></td></tr>
+<tr><td>§5 Experimentos</td><td>Bucle de configuraciones + tabla</td></tr>
+<tr><td>§6 Evaluación</td><td>Curvas, comparación, mapa de política, vídeo</td></tr>
+<tr><td>§7 Análisis</td><td>Texto con conclusiones</td></tr>
+</tbody></table>
+<details class="spoiler"><summary>Ver solución: celda de configuración</summary>
+<div class="cell"><div class="lab">Celda 1</div><button class="cp">Copiar</button><pre>!pip install -q "gymnasium[classic-control]"
+
+import gymnasium as gym
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+SEED = 42
+rng = np.random.default_rng(SEED)
+print("gymnasium", gym.__version__, "| numpy", np.__version__)</pre></div>
+<p class="muted">El extra <code>[classic-control]</code> instala pygame, que hace falta para renderizar el vídeo del paso 6.</p>
+</details>
+</div>
+</div></section>
+
+<!-- PASO 1 -->
+<section class="step band" id="paso1"><div class="wrap pair">
+<div>
+<h2><span class="num">1</span>Explora el entorno</h2>
+<div class="task">Describe estado (posición y velocidad), acciones y recompensa. Ejecuta episodios con política aleatoria como línea base.</div>
+<ul class="tips">
+<li>No describas de memoria: imprime <code>env.observation_space</code> y <code>env.action_space</code> y copia los límites reales.</li>
+<li>Lee el código fuente de <code>MountainCarEnv</code> en GitHub (gymnasium/envs/classic_control/mountain_car.py). Ahí está la física exacta y qué termina un episodio.</li>
+<li>Distingue <b>terminated</b> (llegó a la meta) de <b>truncated</b> (se acabó el tiempo). Lo usarás en el paso 4.</li>
+<li>Haz al menos 100 episodios aleatorios con semilla fija. Con 3 episodios no tienes una línea base, tienes una anécdota.</li>
+<li>Prueba arriba el modo <b>Siempre →</b>: el coche se queda atascado. Esa observación es la frase clave de tu descripción.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Línea base en vivo</h3>
+<p class="muted">Ejecuta 100 episodios con la misma física que Gymnasium (semilla 7) y compara políticas sencillas.</p>
+<div class="ctrl"><button id="baseBtn">Ejecutar 100 episodios</button></div>
+<div class="scroll"><table id="baseTbl"><thead><tr><th>Política</th><th class="n">Recompensa media</th><th class="n">Resueltos</th><th class="n">Pasos medios</th></tr></thead><tbody></tbody></table></div>
+<p class="muted">En tu notebook los números exactos cambiarán (otro generador aleatorio), pero el patrón tiene que ser el mismo.</p>
+</div>
+</div>
+<div class="wrap">
+<details class="spoiler"><summary>Ver solución del paso 1</summary>
+<div class="scroll"><table>
+<thead><tr><th>Elemento</th><th>Valor en MountainCar-v0</th></tr></thead>
+<tbody>
+<tr><td>Estado</td><td>Vector continuo [posición, velocidad]. Posición ∈ [−1.2, 0.6], velocidad ∈ [−0.07, 0.07]</td></tr>
+<tr><td>Estado inicial</td><td>Posición uniforme en [−0.6, −0.4], velocidad 0 (fondo del valle)</td></tr>
+<tr><td>Acciones</td><td>Discretas: 0 = acelerar a la izquierda, 1 = no acelerar, 2 = acelerar a la derecha</td></tr>
+<tr><td>Dinámica</td><td>v ← v + (a − 1)·0.001 − 0.0025·cos(3x); x ← x + v (ambas recortadas a sus límites; en la pared izquierda la velocidad se pone a 0)</td></tr>
+<tr><td>Recompensa</td><td>−1 en cada paso. No hay recompensa positiva: maximizar el retorno = llegar en el menor número de pasos</td></tr>
+<tr><td>Terminal</td><td><code>terminated</code> cuando posición ≥ 0.5 (la bandera)</td></tr>
+<tr><td>Truncado</td><td><code>truncated</code> a los 200 pasos (<code>TimeLimit</code>)</td></tr>
+</tbody></table></div>
+<p><b>Resultado esperado de la línea base:</b> recompensa media de −200 y prácticamente 0 % de episodios resueltos. La política aleatoria casi nunca llega a la cima en 200 pasos, porque sus empujones se anulan entre sí y no acumula inercia.</p>
+<div class="cell"><div class="lab">Celda §1</div><button class="cp">Copiar</button><pre>env = gym.make("MountainCar-v0")
+print(env.observation_space)   # Box([-1.2 -0.07], [0.6 0.07], (2,), float32)
+print(env.action_space)        # Discrete(3)
+print(env.spec.max_episode_steps)  # 200
+
+def run_policy(policy, n_episodes=100, seed=SEED):
+    """Ejecuta una política y devuelve recompensa, pasos y si resolvió cada episodio."""
+    env.action_space.seed(seed)
+    log = []
+    for i in range(n_episodes):
+        obs, _ = env.reset(seed=seed + i)
+        total, steps, done = 0, 0, False
+        while not done:
+            action = policy(obs)
+            obs, r, terminated, truncated, _ = env.step(action)
+            total += r; steps += 1
+            done = terminated or truncated
+        log.append({"reward": total, "steps": steps, "solved": terminated})
+    return pd.DataFrame(log)
+
+random_df = run_policy(lambda obs: env.action_space.sample())
+print(random_df.mean())</pre></div>
+</details>
+</div></section>
+
+<!-- PASO 2 -->
+<section class="step band" id="paso2"><div class="wrap pair">
+<div>
+<h2><span class="num">2</span>Formula el MDP</h2>
+<div class="task">Explica agente, entorno, estado, acción, recompensa, transición y episodio. Justifica por qué el estado observado basta para decidir.</div>
+<ul class="tips">
+<li>No copies la definición del libro: para cada elemento, di qué es <b>en Mountain Car</b>.</li>
+<li>La transición aquí es <b>determinista</b>: con el mismo estado y la misma acción, el siguiente estado es siempre el mismo. La única aleatoriedad está en el estado inicial.</li>
+<li>Para la propiedad de Markov, mira la ecuación de la dinámica del paso 1: ¿qué variables necesitas para calcular el siguiente estado?</li>
+<li>Un punto extra que pocos mencionan: el límite de 200 pasos. ¿Está el tiempo dentro del estado?</li>
+</ul>
+</div>
+<div class="panel">
+<h3>El ciclo agente–entorno, en directo</h3>
+<p class="muted">Conectado al simulador de arriba: cada paso el agente observa s, elige a y recibe r y s'.</p>
+<div class="loop">
+ <div class="box ag">Agente<br><span style="font-weight:500;font-size:14px">política π(s)</span></div>
+ <div class="arrows"><div id="lA">acción a → derecha</div><div id="lS">← estado s' (−0.50, 0.000)</div><div id="lR">← recompensa r = −1</div></div>
+ <div class="box en">Entorno<br><span style="font-weight:500;font-size:14px">física + bandera</span></div>
+</div>
+<p class="muted" style="margin-top:12px">Fíjate en que para predecir el siguiente estado solo necesitas los dos números del estado y la acción. Eso es la propiedad de Markov.</p>
+</div>
+</div>
+<div class="wrap">
+<details class="spoiler"><summary>Ver solución del paso 2</summary>
+<div class="scroll"><table>
+<thead><tr><th>Concepto</th><th>En Mountain Car</th></tr></thead>
+<tbody>
+<tr><td>Agente</td><td>El controlador del coche: decide cómo acelerar en cada paso según su política π.</td></tr>
+<tr><td>Entorno</td><td>El valle con su física (gravedad, motor débil, límites) y la meta en x = 0.5.</td></tr>
+<tr><td>Estado s</td><td>(posición, velocidad) ∈ [−1.2, 0.6] × [−0.07, 0.07].</td></tr>
+<tr><td>Acción a</td><td>{izquierda, nada, derecha}.</td></tr>
+<tr><td>Recompensa r</td><td>−1 por paso: penaliza el tiempo y empuja a llegar cuanto antes.</td></tr>
+<tr><td>Transición P(s'|s,a)</td><td>Determinista, dada por las ecuaciones de la física.</td></tr>
+<tr><td>Episodio</td><td>Desde el reset hasta llegar a la meta (terminal) o 200 pasos (truncado).</td></tr>
+<tr><td>Retorno</td><td>G = Σ γᵏ r; con γ = 1 vale −(nº de pasos).</td></tr>
+</tbody></table></div>
+<p><b>Justificación de Markov (ejemplo de redacción):</b> «La velocidad siguiente depende solo de la velocidad actual, la acción y la posición (a través de la pendiente cos 3x), y la posición siguiente solo de la posición y la velocidad nuevas. Por tanto, (x, v) resume toda la historia relevante: conocer los estados anteriores no aporta información adicional para predecir el futuro, y la política puede depender solo del estado actual. Si se observara solo la posición, el problema no sería Markov: en la misma posición se puede estar subiendo o bajando.»</p>
+<p><b>Matiz que suma puntos:</b> el límite de 200 pasos no está en el estado, así que estrictamente el problema truncado no es Markov respecto al tiempo. Por eso, al truncar, se sigue haciendo bootstrap (no se trata como terminal). Referencia: Pardo et al. (2018), <i>Time Limits in Reinforcement Learning</i>, ICML.</p>
+</details>
+</div></section>
+
+<!-- PASO 3 -->
+<section class="step band" id="paso3"><div class="wrap pair">
+<div>
+<h2><span class="num">3</span>Discretiza el estado</h2>
+<div class="task">Define una discretización de posición y velocidad. Justifica el número de intervalos y explica qué pasa si es demasiado gruesa o demasiado fina.</div>
+<ul class="tips">
+<li>Usa los límites de <code>observation_space</code> como bordes de la rejilla. <code>np.linspace</code> + <code>np.digitize</code> lo resuelven en tres líneas.</li>
+<li>Cuenta siempre el tamaño de la tabla: N<sub>pos</sub> × N<sub>vel</sub> × 3 acciones. Ese número entra en la justificación.</li>
+<li>Mueve el deslizador: con pocos intervalos, una misma celda mezcla estados que necesitan acciones opuestas (por ejemplo, velocidad positiva y negativa). Con muchos, la mayoría de celdas casi no se visitan.</li>
+<li>Convierte la justificación en un experimento: una de tus configuraciones del paso 5 puede cambiar solo N.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Visor de discretización</h3>
+<label class="f">Intervalos por eje: <span id="binsV">20</span><input type="range" id="bins" min="3" max="60" value="20"></label>
+<div class="fig" style="min-height:280px"><svg id="discSvg" role="img" aria-label="Rejilla de discretización sobre el espacio de fases"></svg></div>
+<div class="scroll"><table><tbody id="discStats"></tbody></table></div>
+<p class="muted">Puntos: 60 trayectorias de muestra (aleatorias y «a favor de la velocidad»). Celdas rellenas: las que esas trayectorias visitan.</p>
+</div>
+</div>
+<div class="wrap">
+<details class="spoiler"><summary>Ver solución del paso 3</summary>
+<p><b>Elección razonable:</b> 20 × 20 intervalos → 400 estados × 3 acciones = 1 200 valores Q. Cada celda mide 0.09 en posición y 0.007 en velocidad.</p>
+<p><b>Justificación (ejemplo):</b> «Con 20 intervalos por eje la rejilla distingue el signo de la velocidad y la zona de la pendiente con suficiente precisión para representar la política "empujar a favor de la velocidad", y la tabla sigue siendo lo bastante pequeña para que cada celda se visite muchas veces en unos miles de episodios.»</p>
+<ul class="tips">
+<li><b>Demasiado gruesa (por ejemplo 4–6):</b> aliasing de estados. Estados con acciones óptimas distintas caen en la misma celda; la tabla no puede representar una buena política y el aprendizaje se estanca o oscila. Aprende rápido, pero aprende algo pobre.</li>
+<li><b>Demasiado fina (por ejemplo 50+):</b> 2 500+ estados, la mayoría poco visitados. Cada celda necesita su propia experiencia porque la tabla no generaliza entre vecinas: aprendizaje mucho más lento y valores Q ruidosos. Es la «maldición de la dimensionalidad» en miniatura.</li>
+</ul>
+<div class="cell"><div class="lab">Celda §3</div><button class="cp">Copiar</button><pre>N_POS, N_VEL = 20, 20
+low, high = env.observation_space.low, env.observation_space.high
+
+# Bordes interiores: digitize devuelve índices 0..N-1
+pos_edges = np.linspace(low[0], high[0], N_POS + 1)[1:-1]
+vel_edges = np.linspace(low[1], high[1], N_VEL + 1)[1:-1]
+
+def discretize(obs):
+    return (int(np.digitize(obs[0], pos_edges)),
+            int(np.digitize(obs[1], vel_edges)))
+
+print(discretize(env.reset(seed=SEED)[0]))   # p. ej. (7, 10)</pre></div>
+<p class="muted">Para variar N por experimento, mete los bordes dentro de una función que reciba N, o pásalos como argumento a <code>train</code>.</p>
+</details>
+</div></section>
+
+<!-- PASO 4 -->
+<section class="step band" id="paso4"><div class="wrap pair">
+<div>
+<h2><span class="num">4</span>Implementa Q-Learning</h2>
+<div class="task">Tabla Q, actualización temporal y selección ε-greedy. Deben quedar identificados α, γ y ε.</div>
+<p style="font-size:18px;text-align:center;background:var(--pan);border-radius:10px;padding:12px">Q(s,a) ← Q(s,a) + α · [ r + γ · max<sub>a'</sub> Q(s',a') − Q(s,a) ]</p>
+<ul class="tips">
+<li><b>α</b>: cuánto te mueves hacia el nuevo objetivo. <b>γ</b>: cuánto pesa el futuro. Aquí la meta está a 100+ pasos, así que γ tiene que ser alto (0.99).</li>
+<li>Si el episodio <b>termina</b> en la meta, no hay futuro: el objetivo es solo r. Si se <b>trunca</b> a los 200 pasos, sí haces bootstrap. Es el error más común.</li>
+<li>Inicializar Q a 0 es <b>optimista</b>: como todas las recompensas son −1, cualquier acción no probada parece mejor que las probadas. Eso explora por sí solo. Coméntalo en el informe.</li>
+<li>Con Q a ceros, <code>np.argmax</code> siempre elige la acción 0 en los empates. Desempatar al azar ayuda al principio.</li>
+</ul>
+</div>
+<div>
+<div class="panel">
+<h3>Calculadora de una actualización</h3>
+<div class="form">
+<label class="f">Q(s,a)<input type="number" id="cQ" value="-20" step="0.1"></label>
+<label class="f">r<input type="number" id="cR" value="-1" step="1"></label>
+<label class="f">max Q(s',·)<input type="number" id="cM" value="-18" step="0.1"></label>
+<label class="f">α<input type="number" id="cA" value="0.1" step="0.05" min="0" max="1"></label>
+<label class="f">γ<input type="number" id="cG" value="0.99" step="0.01" min="0" max="1"></label>
+<label class="f">s' terminal<select id="cT"><option value="0">No</option><option value="1">Sí (meta)</option></select></label>
+</div>
+<div class="calc" id="calcOut"></div>
+</div>
+<div class="panel" style="margin-top:14px">
+<h3>Política ε-greedy</h3>
+<div class="form">
+<label class="f">Q(s, ←)<input type="number" id="q0" value="-12.4" step="0.1"></label>
+<label class="f">Q(s, ·)<input type="number" id="q1" value="-13.1" step="0.1"></label>
+<label class="f">Q(s, →)<input type="number" id="q2" value="-11.8" step="0.1"></label>
+</div>
+<label class="f" style="margin-top:10px">ε = <span id="epsV">0.10</span><input type="range" id="eps" min="0" max="1" step="0.01" value="0.1"></label>
+<div class="bars" id="epsBars"></div>
+<p class="muted">Con probabilidad ε se elige una acción al azar (las 3 por igual); si no, la de mayor Q. Por eso la acción voraz tiene 1 − ε + ε/3.</p>
+</div>
+</div>
+</div>
+<div class="wrap">
+<details class="spoiler"><summary>Ver solución del paso 4</summary>
+<div class="cell"><div class="lab">Celda §4</div><button class="cp">Copiar</button><pre>def choose_action(Q, s, epsilon, rng):
+    """Política ε-greedy con desempate aleatorio."""
+    if rng.random() &lt; epsilon:
+        return int(rng.integers(3))                        # explorar
+    q = Q[s]
+    return int(rng.choice(np.flatnonzero(q == q.max())))   # explotar
+
+def epsilon_schedule(ep, n_episodes, eps_start, eps_end, decay_frac):
+    """Decaimiento lineal de eps_start a eps_end durante decay_frac de los episodios."""
+    t = min(1.0, ep / max(1, decay_frac * n_episodes))
+    return eps_start + t * (eps_end - eps_start)
+
+def train(alpha=0.1, gamma=0.99, eps_start=0.5, eps_end=0.01, decay_frac=0.5,
+          n_bins=20, n_episodes=5000, seed=SEED):
+    rng = np.random.default_rng(seed)
+    env = gym.make("MountainCar-v0")
+    env.action_space.seed(seed)
+    low, high = env.observation_space.low, env.observation_space.high
+    pe = np.linspace(low[0], high[0], n_bins + 1)[1:-1]
+    ve = np.linspace(low[1], high[1], n_bins + 1)[1:-1]
+    disc = lambda o: (int(np.digitize(o[0], pe)), int(np.digitize(o[1], ve)))
+
+    Q = np.zeros((n_bins, n_bins, 3))     # Q inicial optimista (recompensas &lt; 0)
+    log = []
+    for ep in range(n_episodes):
+        eps = epsilon_schedule(ep, n_episodes, eps_start, eps_end, decay_frac)
+        obs, _ = env.reset(seed=seed + ep)
+        s, total, steps, done = disc(obs), 0, 0, False
+        while not done:
+            a = choose_action(Q, s, eps, rng)
+            obs, r, terminated, truncated, _ = env.step(a)
+            s2 = disc(obs)
+            # Sin bootstrap si es terminal; con bootstrap si solo se truncó
+            target = r + (0 if terminated else gamma * Q[s2].max())
+            Q[s][a] += alpha * (target - Q[s][a])
+            s, total, steps = s2, total + r, steps + 1
+            done = terminated or truncated
+        log.append({"episode": ep, "reward": total, "steps": steps,
+                    "solved": terminated, "epsilon": eps})
+    return Q, pd.DataFrame(log)</pre></div>
+<p class="muted">Ojo: <code>Q[s][a]</code> con <code>s</code> como tupla accede a <code>Q[i, j][a]</code>. Funciona porque <code>Q[s]</code> devuelve una vista, no una copia.</p>
+</details>
+</div></section>
+
+<!-- PASO 5 -->
+<section class="step band" id="paso5"><div class="wrap">
+<h2><span class="num">5</span>Realiza experimentos</h2>
+<div class="pair">
+<div>
+<div class="task">Al menos tres configuraciones distintas. Semilla reproducible. Registra recompensa por episodio, pasos y % de episodios resueltos.</div>
+<ul class="tips">
+<li>Cambia <b>un solo factor</b> respecto a una configuración base. Si cambias α y N a la vez, no sabrás cuál de los dos causó el efecto.</li>
+<li>Misma semilla en todas las configuraciones. Si te da tiempo, repite cada una con 3 semillas y reporta media ± desviación. En nuestras pruebas, la misma configuración con 3 000 episodios pasó del 56 % al 100 % de éxito en evaluación solo con cambiar la semilla. Una sola ejecución puede engañar.</li>
+<li>Da episodios de sobra: con 5 000 la configuración base se estabiliza; con 3 000 todavía depende de la suerte.</li>
+<li>Guarda cada <code>DataFrame</code> de log en un diccionario <code>{nombre: df}</code>: la tabla y las gráficas salen de ahí.</li>
+<li>Prueba aquí al lado antes de lanzar nada en Colab: verás qué configuraciones merece la pena comparar.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Entrenador en el navegador</h3>
+<div class="presets" id="presets"></div>
+<div class="form">
+<label class="f">α<input type="number" id="tA" value="0.1" step="0.05" min="0.01" max="1"></label>
+<label class="f">γ<input type="number" id="tG" value="0.99" step="0.01" min="0" max="1"></label>
+<label class="f">ε inicial<input type="number" id="tE0" value="0.5" step="0.05" min="0" max="1"></label>
+<label class="f">ε final<input type="number" id="tE1" value="0.01" step="0.01" min="0" max="1"></label>
+<label class="f">Decaimiento<select id="tD"><option value="lin">Lineal</option><option value="exp">Exponencial</option><option value="const">Constante</option></select></label>
+<label class="f">% episodios decay<input type="number" id="tF" value="50" step="5" min="1" max="100"></label>
+<label class="f">Intervalos N<input type="number" id="tN" value="20" step="1" min="2" max="60"></label>
+<label class="f">Episodios<input type="number" id="tEp" value="5000" step="500" min="100" max="20000"></label>
+<label class="f">Semilla<input type="number" id="tS" value="42" step="1"></label>
+</div>
+<div class="ctrl"><button id="trainBtn" aria-pressed="true">Entrenar y añadir</button><button id="clearBtn">Borrar todo</button></div>
+<div class="prog"><i id="progBar"></i></div>
+</div>
+</div>
+<div class="panel" style="margin-top:16px">
+<div class="ctrl" style="margin-top:0;justify-content:space-between"><h3 style="margin:0" id="chartTitle">Curva de aprendizaje suavizada (media móvil de 100 episodios)</h3>
+<div role="group" aria-label="Métrica"><button data-met="rew" aria-pressed="true">Recompensa</button> <button data-met="sol" aria-pressed="false">% resueltos</button></div></div>
+<div class="fig chart"><svg id="chartSvg" role="img" aria-label="Curvas de aprendizaje"></svg></div>
+<div class="scroll"><table id="runsTbl"><thead><tr><th></th><th>Config.</th><th class="n">α</th><th class="n">γ</th><th>ε</th><th class="n">N</th><th class="n">Episodios</th><th class="n">1.ª meta</th><th class="n">Rec. últ. 100</th><th class="n">% resueltos últ. 100</th><th class="n">Eval ε=0</th></tr></thead><tbody></tbody></table></div>
+<div class="ctrl"><button id="copyTbl">Copiar tabla en Markdown</button><span class="muted" id="copyMsg"></span></div>
+<p class="muted">«Eval ε=0»: % de 100 episodios nuevos resueltos con la política voraz, sin exploración.</p>
+</div>
+<details class="spoiler"><summary>Ver solución del paso 5</summary>
+<p><b>Diseño de experimentos que funciona bien</b> (todo igual a la base salvo lo indicado):</p>
+<div class="scroll"><table>
+<thead><tr><th>Config.</th><th>Cambio</th><th>Qué pregunta responde</th></tr></thead>
+<tbody>
+<tr><td>A · Base</td><td>α 0.1, γ 0.99, ε 0.5→0.01 lineal (50 %), 20×20, 5 000 ep.</td><td>Referencia</td></tr>
+<tr><td>B · α alto</td><td>α = 0.5</td><td>¿Actualizar más rápido acelera o desestabiliza?</td></tr>
+<tr><td>C · Rejilla gruesa</td><td>N = 6</td><td>Efecto del aliasing</td></tr>
+<tr><td>D · Rejilla fina</td><td>N = 50</td><td>Efecto de la dispersión de la experiencia</td></tr>
+<tr><td>E · γ bajo</td><td>γ = 0.9</td><td>¿Hasta dónde «ve» el agente la recompensa futura?</td></tr>
+</tbody></table></div>
+<div class="cell"><div class="lab">Celda §5</div><button class="cp">Copiar</button><pre>configs = {
+    "A_base":        dict(),
+    "B_alpha_0.5":   dict(alpha=0.5),
+    "C_bins_6":      dict(n_bins=6),
+    "D_bins_50":     dict(n_bins=50),
+    "E_gamma_0.9":   dict(gamma=0.9),
+}
+base = dict(alpha=0.1, gamma=0.99, eps_start=0.5, eps_end=0.01,
+            decay_frac=0.5, n_bins=20, n_episodes=5000, seed=SEED)
+
+results = {}
+for name, change in configs.items():
+    params = {**base, **change}
+    Q, log = train(**params)
+    results[name] = {"params": params, "Q": Q, "log": log}
+    last = log.tail(100)
+    print(f"{name}: recompensa últ.100 = {last.reward.mean():.1f}, "
+          f"resueltos = {last.solved.mean():.0%}")
+
+summary = pd.DataFrame([
+    {"config": n, **{k: v for k, v in r["params"].items() if k != "seed"},
+     "primer_exito": int(r["log"].solved.idxmax()) if r["log"].solved.any() else None,
+     "rew_ult100": r["log"].reward.tail(100).mean(),
+     "resueltos_ult100": r["log"].solved.tail(100).mean()}
+    for n, r in results.items()])
+summary</pre></div>
+<p class="muted">Tarda unos 10 minutos en Colab (5 × 5 000 episodios). Si quieres varias semillas, envuelve el bucle en <code>for seed in [0, 1, 2]</code> y agrupa con <code>groupby("config").agg(["mean", "std"])</code>.</p>
+</details>
+</div></section>
+
+<!-- PASO 6 -->
+<section class="step band" id="paso6"><div class="wrap">
+<h2><span class="num">6</span>Evalúa la política final</h2>
+<div class="pair">
+<div>
+<div class="task">Compara el agente con la política aleatoria. Curva de aprendizaje suavizada e interpretación: ¿usa la inercia?</div>
+<ul class="tips">
+<li>Evalúa en episodios <b>nuevos</b> con ε = 0. Las curvas de entrenamiento incluyen exploración y no miden la política final.</li>
+<li>Compara con números: % resueltos, pasos medios y recompensa media (± desviación) frente a la aleatoria del paso 1.</li>
+<li>El <b>mapa de política</b> es tu mejor prueba de la inercia: si con velocidad negativa empuja a la izquierda y con positiva a la derecha, está bombeando energía.</li>
+<li>No te extrañe que la evaluación voraz salga peor que el final del entrenamiento: durante el entrenamiento, Q se sigue actualizando dentro del episodio y eso saca al coche de los bucles; con la tabla congelada puede quedarse oscilando. Si te pasa, explícalo: es un análisis muy bueno.</li>
+<li>Un vídeo del agente en Colab queda muy bien. Mira el spoiler.</li>
+</ul>
+<div class="panel" style="margin-top:14px">
+<h3>Agente frente a aleatoria (100 episodios, ε = 0)</h3>
+<div class="bars" id="cmpBars"></div>
+<div class="ctrl"><button id="watchBtn">Ver este agente en el simulador ↑</button></div>
+</div>
+</div>
+<div class="panel">
+<h3>Mapa de política: acción voraz por celda</h3>
+<label class="f">Configuración<select id="pmSel"></select></label>
+<div class="fig pmap"><svg id="pmSvg" role="img" aria-label="Mapa de la acción elegida en cada celda del espacio de estados"></svg></div>
+<div class="legend"><span style="--c:var(--L)">← izquierda</span><span style="--c:var(--N)">sin empujar</span><span style="--c:var(--R)">→ derecha</span><span style="--c:light-dark(#e9e5dc,#22303d)">nunca visitada</span></div>
+</div>
+</div>
+<details class="spoiler"><summary>Ver solución del paso 6</summary>
+<div class="cell"><div class="lab">Celda §6a · curva suavizada</div><button class="cp">Copiar</button><pre>fig, ax = plt.subplots(figsize=(9, 4))
+for name, r in results.items():
+    ax.plot(r["log"].reward.rolling(100).mean(), label=name)
+ax.axhline(random_df.reward.mean(), ls="--", c="grey", label="aleatoria")
+ax.set(xlabel="Episodio", ylabel="Recompensa (media móvil 100)",
+       title="Curvas de aprendizaje")
+ax.legend(); plt.tight_layout(); plt.savefig("curvas.png", dpi=150); plt.show()</pre></div>
+<div class="cell"><div class="lab">Celda §6b · evaluación voraz frente a aleatoria</div><button class="cp">Copiar</button><pre>def greedy_policy(Q, n_bins):
+    low, high = env.observation_space.low, env.observation_space.high
+    pe = np.linspace(low[0], high[0], n_bins + 1)[1:-1]
+    ve = np.linspace(low[1], high[1], n_bins + 1)[1:-1]
+    return lambda o: int(np.argmax(Q[np.digitize(o[0], pe), np.digitize(o[1], ve)]))
+
+best = results["A_base"]
+agent_df = run_policy(greedy_policy(best["Q"], best["params"]["n_bins"]), seed=1000)
+cmp = pd.DataFrame({"aleatoria": random_df.agg(["mean", "std"]).stack(),
+                    "agente": agent_df.agg(["mean", "std"]).stack()})
+cmp</pre></div>
+<div class="cell"><div class="lab">Celda §6c · mapa de política</div><button class="cp">Copiar</button><pre>Q, n = best["Q"], best["params"]["n_bins"]
+policy = np.argmax(Q, axis=2).astype(float)
+policy[(Q == 0).all(axis=2)] = np.nan          # celdas nunca visitadas
+plt.imshow(policy.T, origin="lower", cmap="coolwarm", aspect="auto",
+           extent=[-1.2, 0.6, -0.07, 0.07])
+plt.colorbar(ticks=[0, 1, 2], label="0=← 1=· 2=→")
+plt.xlabel("Posición"); plt.ylabel("Velocidad"); plt.title("Política aprendida")
+plt.savefig("politica.png", dpi=150); plt.show()</pre></div>
+<div class="cell"><div class="lab">Celda §6d · vídeo del agente en Colab</div><button class="cp">Copiar</button><pre>from matplotlib import animation
+from IPython.display import HTML
+
+venv = gym.make("MountainCar-v0", render_mode="rgb_array")
+pol = greedy_policy(best["Q"], best["params"]["n_bins"])
+obs, _ = venv.reset(seed=SEED); frames, done = [venv.render()], False
+while not done:
+    obs, r, term, trunc, _ = venv.step(pol(obs))
+    frames.append(venv.render()); done = term or trunc
+
+fig = plt.figure(); im = plt.imshow(frames[0]); plt.axis("off")
+anim = animation.FuncAnimation(fig, lambda i: im.set_data(frames[i]),
+                               frames=len(frames), interval=30)
+plt.close(); HTML(anim.to_jshtml())</pre></div>
+<p><b>Interpretación (ejemplo):</b> «El agente resuelve el N % de los episodios de evaluación, frente al 0 % de la política aleatoria, en una media de M pasos frente a 200. En el mapa de política, la mitad inferior (v &lt; 0) está dominada por "empujar a la izquierda" y la superior (v &gt; 0) por "empujar a la derecha": el agente acelera siempre a favor del movimiento, con lo que suma energía en cada oscilación hasta superar la pendiente. Es decir, ha descubierto la estrategia de balanceo sin que nadie se la indique. Las celdas grises son estados que la política nunca alcanza, como velocidades extremas cerca del fondo.»</p>
+</details>
+</div></section>
+
+<!-- PASO 7 -->
+<section class="step band" id="paso7"><div class="wrap pair">
+<div>
+<h2><span class="num">7</span>Analiza los resultados</h2>
+<div class="task">Qué configuración funcionó mejor y por qué. Limitaciones del enfoque tabular y qué cambiaría con redes neuronales.</div>
+<ul class="tips">
+<li>Cada afirmación, con su prueba: «C se estanca en torno a X (figura 2)». El enunciado valora que el análisis sea <b>coherente con tus resultados</b>, no que sean buenos.</li>
+<li>Explica el <b>porqué</b> con los conceptos: α alto → actualizaciones ruidosas; N grande → experiencia repartida entre demasiadas celdas; γ bajo → la meta a 100 pasos «pesa» γ¹⁰⁰ ≈ 0.</li>
+<li>Para las limitaciones, piensa qué pasaría con 4 variables de estado en vez de 2, con 20 intervalos cada una.</li>
+<li>Para redes neuronales, nombra los ingredientes concretos de DQN, no solo «una red».</li>
+</ul>
+</div>
+<div class="panel">
+<h3>Preguntas guía para tu análisis</h3>
+<ul class="tips">
+<li>¿Qué configuración alcanza antes la primera meta? ¿Es también la que mejor acaba?</li>
+<li>¿Hay alguna que resuelve en evaluación (ε = 0) pero tiene mala curva de entrenamiento? ¿Por qué puede pasar?</li>
+<li>¿Qué ocurre con el % de resueltos cuando ε llega a su valor final?</li>
+<li>¿Cuántas celdas de tu tabla quedaron sin visitar? (míralo en el mapa de política)</li>
+<li>Si duplicas los episodios, ¿la rejilla fina alcanza a la base?</li>
+</ul>
+</div>
+</div>
+<div class="wrap">
+<details class="spoiler"><summary>Ver solución del paso 7</summary>
+<p><b>Mejor configuración:</b> la decide <i>tu</i> tabla, no este spoiler. Lo que sí es robusto, y lo que debes usar para explicarla:</p>
+<ul class="tips">
+<li><b>Rejilla gruesa (N = 6):</b> llega antes a la primera meta (pocas celdas que rellenar), pero se estanca en un % de éxito bajo porque no puede representar una política fina (aliasing).</li>
+<li><b>Rejilla fina (N = 50):</b> casi no llega a la meta en 5 000 episodios: 2 500 celdas sin generalización entre ellas necesitan muchísima más experiencia.</li>
+<li><b>α alto (0.5):</b> propaga más rápido el valor de la meta (puede ir mejor al principio), pero cada actualización sobrescribe gran parte del valor anterior: curvas más ruidosas y política menos estable. Si en tu ejecución gana α alto, dilo y explica por qué: en un entorno determinista como este, el ruido del objetivo es bajo y α alto se penaliza menos.</li>
+<li><b>γ bajo (0.9):</b> el horizonte efectivo es de unos 1/(1−γ) = 10 pasos y la meta está a 100+, así que el agente «ve» peor la meta. Si aun así funciona, es gracias a la Q inicial optimista, que sigue empujando a explorar: un hallazgo interesante para comentar.</li>
+<li><b>Varianza entre semillas:</b> si solo tienes una semilla, dilo como limitación. Diferencias de unos pocos puntos entre configuraciones pueden ser ruido.</li>
+</ul>
+<p><b>Limitaciones del enfoque tabular:</b></p>
+<ul class="tips">
+<li>Escala exponencialmente con la dimensión: N<sup>d</sup> estados (20⁴ = 160 000 con 4 variables, 20⁸ ≈ 2.6·10¹⁰ con 8).</li>
+<li>No generaliza: aprender en una celda no dice nada de su vecina, aunque los estados sean casi iguales.</li>
+<li>La discretización es una decisión manual que introduce aliasing y depende del problema.</li>
+<li>Recompensa escasa (−1 constante): la información de la meta se propaga hacia atrás celda a celda, despacio.</li>
+</ul>
+<p><b>Con redes neuronales (DQN):</b> la red recibe el estado continuo (x, v) directamente, sin discretizar, y produce los 3 valores Q. Se entrena minimizando (r + γ max Q<sub>objetivo</sub>(s',·) − Q(s,a))² con una <i>replay buffer</i> (rompe la correlación entre muestras consecutivas) y una <i>red objetivo</i> congelada que se actualiza cada cierto tiempo (estabiliza el objetivo). Ganas generalización entre estados parecidos y escalabilidad; pierdes garantías de convergencia, y aparecen más hiperparámetros y más inestabilidad. En Mountain Car la recompensa escasa sigue siendo difícil para DQN, por lo que suele necesitar exploración bien ajustada o <i>reward shaping</i>.</p>
+<p><b>Conclusión que conecta conceptos (ejemplo):</b> «La política aprendida maximiza el retorno, que con recompensa −1 por paso equivale a minimizar el tiempo hasta la meta. La exploración (ε y la inicialización optimista) fue necesaria para descubrir alguna trayectoria exitosa, porque la política aleatoria nunca la encuentra en 200 pasos; después, la explotación consolidó la estrategia de balanceo. La actualización de Q-Learning propagó hacia atrás el valor de la meta, por eso γ tiene que ser cercano a 1.»</p>
+</details>
+</div></section>
+
+<!-- ENTREGA -->
+<section class="band" id="entrega"><div class="wrap pair">
+<div>
+<h2>Lista de la entrega</h2>
+<ul class="check" id="check"></ul>
+<p class="muted">Se guarda en este navegador.</p>
+</div>
+<div>
+<h3 style="margin-top:0">Informe PDF: 4–6 páginas sin portada</h3>
+<div class="outline">
+<div><span>1. Introducción y entorno (paso 1)</span><span>½ pág.</span></div>
+<div><span>2. Formulación como MDP (paso 2)</span><span>¾ pág.</span></div>
+<div><span>3. Método: discretización y Q-Learning (pasos 3–4)</span><span>1 pág.</span></div>
+<div><span>4. Experimentos: tabla de configuraciones (paso 5)</span><span>¾ pág.</span></div>
+<div><span>5. Resultados: curva, comparación, mapa (paso 6)</span><span>1¼ pág.</span></div>
+<div><span>6. Análisis y limitaciones (paso 7)</span><span>1 pág.</span></div>
+<div><span>7. Conclusiones</span><span>½ pág.</span></div>
+<div><span>Referencias (no cuentan)</span><span>–</span></div>
+</div>
+<p class="muted">Referencias base: Sutton y Barto (2018); Watkins y Dayan (1992). Añade la documentación de Gymnasium con su versión.</p>
+</div>
+</div></section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const MINP=-1.2,MAXP=0.6,MAXV=0.07,GOAL=0.5,MAXT=200;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const envStep=(p,v,a)=>{v+=(a-1)*0.001+Math.cos(3*p)*(-0.0025);v=clamp(v,-MAXV,MAXV);p+=v;p=clamp(p,MINP,MAXP);if(p===MINP&&v<0)v=0;return[p,v,p>=GOAL&&v>=0];};
+const rng=seed=>{let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};};
+const idx=(p,v,N)=>Math.min(N-1,Math.floor((p-MINP)/1.8*N))*N+Math.min(N-1,Math.floor((v+MAXV)/0.14*N));
+const greedy=(Q,o)=>{let a=0;if(Q[o+1]>Q[o])a=1;if(Q[o+2]>Q[o+a])a=2;return a;};
+const ACT=['izquierda','nada','derecha'],COL=['var(--L)','var(--N)','var(--R)'];
+const fmt=(x,d=1)=>x.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
+const H=x=>Math.sin(3*x)*.45+.55;
+const ro=new ResizeObserver(es=>es.forEach(e=>e.target._draw&&e.target._draw()));
+const fig=(id,fn)=>{const s=$(id);s._draw=()=>fn(s,s.clientWidth,s.clientHeight);ro.observe(s);return s;};
+
+/* ---------- policies ---------- */
+let runs=[],selRun=null;
+const POL={random:(p,v,r)=>Math.floor(r()*3),right:()=>2,follow:(p,v)=>v<0?0:2,
+ agent:(p,v)=>selRun?greedy(selRun.Q,idx(p,v,selRun.cfg.N)*3):1};
+function evalPolicy(pol,n,seed){const r=rng(seed);let sol=0,steps=0,rew=0;for(let k=0;k<n;k++){let p=-0.6+0.2*r(),v=0,t=0,term=false;while(t<MAXT){[p,v,term]=envStep(p,v,pol(p,v,r));t++;if(term)break;}sol+=term;steps+=t;rew-=t;}return{sol:sol/n*100,steps:steps/n,rew:rew/n};}
+
+/* ---------- simulator ---------- */
+const sim={p:-0.5,v:0,t:0,R:0,a:1,trail:[],done:false,run:true,mode:'follow',keys:{L:0,R:0},r:rng(1)};
+function resetSim(){sim.p=-0.6+0.2*sim.r();sim.v=0;sim.t=0;sim.R=0;sim.a=1;sim.trail=[[sim.p,sim.v]];sim.done=false;$('#simMsg').textContent='';}
+let simGeo={};
+const simSvg=fig('#simSvg',(s,W,Hh)=>{
+ const m=24,X=x=>m+(x-MINP)/(MAXP-MINP)*(W-2*m),Y=y=>Hh-30-y*(Hh-90);
+ simGeo={X,Y,W,Hh};
+ let ridge='';for(let i=0;i<=120;i++){const x=MINP+i/120*1.8;ridge+=`${i?'L':'M'}${X(x).toFixed(1)},${Y(H(x)).toFixed(1)}`;}const d=`M${X(MINP)},${Hh}L${ridge.slice(1)}L${X(MAXP)},${Hh}Z`;
+ let back=`M0,${Hh}`;for(let i=0;i<=40;i++){const x=i/40;back+=`L${(x*W).toFixed(1)},${(Hh*.42+Math.sin(x*9)*22+Math.sin(x*23)*9).toFixed(1)}`;}back+=`L${W},${Hh}Z`;
+ const stars=Array.from({length:40},(_,i)=>{const r=rng(i+5);return`<circle cx="${(r()*W).toFixed(0)}" cy="${(r()*Hh*.4).toFixed(0)}" r="${(r()*1.3+.3).toFixed(1)}" fill="#fff" opacity="${(r()*.6+.2).toFixed(2)}"/>`;}).join('');
+ const gx=X(GOAL),gy=Y(H(GOAL));
+ s.innerHTML=`<defs><linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0c75e"/><stop offset="1" stop-color="#b9821f"/></linearGradient></defs>${stars}
+ <path d="${back}" fill="#2c557c" opacity=".55"/><path d="${d}" fill="url(#hill)"/><path d="${ridge}" fill="none" stroke="#fbe3a0" stroke-width="2" opacity=".8"/>
+ <line x1="${gx}" y1="${gy}" x2="${gx}" y2="${gy-46}" stroke="#eef4fa" stroke-width="2.5"/><path d="M${gx},${gy-46}l26,8l-26,8z" fill="var(--flag)"/>
+ <text x="${gx-6}" y="${gy-54}" text-anchor="end" fill="#eef4fa" style="paint-order:stroke;stroke:#16324f;stroke-width:4px">meta x = 0.5</text>
+ <g id="car"><ellipse cx="0" cy="2" rx="22" ry="3" fill="#000" opacity=".25"/><rect x="-20" y="-16" width="40" height="12" rx="4" fill="#e5432d"/><path d="M-10,-16l4,-9h14l5,9z" fill="#ff7a5c"/><path d="M-6,-17l3,-6h5v6z" fill="#cfe6ff"/><circle cx="-11" cy="-3" r="5" fill="#13202c"/><circle cx="11" cy="-3" r="5" fill="#13202c"/><circle cx="-11" cy="-3" r="2" fill="#9aa3ad"/><circle cx="11" cy="-3" r="2" fill="#9aa3ad"/><path id="thrust" d="" fill="var(--flag)"/></g>`;
+ drawCar();
+});
+function drawCar(){const c=simSvg.querySelector('#car');if(!c||!simGeo.X)return;const{X,Y}=simGeo;const x=X(sim.p),y=Y(H(sim.p));
+ const dy=1.35*Math.cos(3*sim.p)*(simGeo.Hh-90),dx=(simGeo.W-48)/1.8;const ang=Math.atan2(-dy,dx)*180/Math.PI;
+ c.setAttribute('transform',`translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${ang.toFixed(1)})`);
+ c.querySelector('#thrust').setAttribute('d',sim.a===2?'M-21,-12l-10,2l10,3z':sim.a===0?'M21,-12l10,2l-10,3z':'');}
+const phSvg=fig('#phaseSvg',(s,W,Hh)=>{s._W=W;s._H=Hh;drawPhase();});
+function drawPhase(){const s=phSvg,W=s._W,Hh=s._H;if(!W)return;const m={l:14,r:12,t:12,b:24};
+ const X=x=>m.l+(x-MINP)/1.8*(W-m.l-m.r),Y=v=>Hh-m.b-(v+MAXV)/0.14*(Hh-m.t-m.b);
+ const pts=sim.trail.map(([p,v])=>`${X(p).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+ const [cp,cv]=sim.trail[sim.trail.length-1]||[sim.p,sim.v];
+ s.innerHTML=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="#34597d"/><line x1="${X(GOAL)}" x2="${X(GOAL)}" y1="${m.t}" y2="${Hh-m.b}" stroke="var(--flag)" stroke-dasharray="4 4"/>
+ <text x="${W-m.r}" y="${Hh-6}" text-anchor="end" fill="#9fb4c8">posición →</text><text x="${m.l+4}" y="${m.t+12}" fill="#9fb4c8">velocidad ↑</text>
+ <polyline points="${pts}" fill="none" stroke="#f0c75e" stroke-width="2"/><circle cx="${X(cp)}" cy="${Y(cv)}" r="5" fill="#e5432d" stroke="#fff" stroke-width="1.5"/>`;}
+function updUI(){$('#sT').textContent=sim.t;$('#sR').textContent=sim.R;$('#sP').textContent=fmt(sim.p,3);$('#sV').textContent=fmt(sim.v,4);
+ $('#lA').textContent=`acción a → ${ACT[sim.a]}`;$('#lS').textContent=`← estado s' (${fmt(sim.p,2)}, ${fmt(sim.v,3)})`;$('#lR').textContent=`← recompensa r = ${sim.t?-1:0}`;drawCar();drawPhase();}
+function tick(){
+ if(sim.run&&!sim.done){
+  sim.a=sim.mode==='manual'?(sim.keys.R&&!sim.keys.L?2:sim.keys.L&&!sim.keys.R?0:1):POL[sim.mode](sim.p,sim.v,sim.r);
+  const[p,v,term]=envStep(sim.p,sim.v,sim.a);sim.p=p;sim.v=v;sim.t++;sim.R--;sim.trail.push([p,v]);
+  if(term){sim.done=true;$('#simMsg').textContent=`¡Cima alcanzada en ${sim.t} pasos! Recompensa ${sim.R}.`;}
+  else if(sim.t>=MAXT){sim.done=true;$('#simMsg').textContent=`Truncado: 200 pasos sin llegar. Recompensa −200.`;}
+  if(sim.done){$('#play').textContent='Otra vez';if(sim.mode!=='manual')setTimeout(()=>{if(sim.done&&sim.run&&sim.mode!=='manual'){resetSim();$('#play').textContent='Pausa';}},1400);}
+  updUI();
+ }
+ requestAnimationFrame(tick);
+}
+function setMode(m){sim.mode=m;$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));resetSim();sim.run=true;$('#play').textContent='Pausa';updUI();}
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+$('#play').onclick=()=>{if(sim.done){resetSim();sim.run=true;}else sim.run=!sim.run;$('#play').textContent=sim.run?'Pausa':'Seguir';};
+$('#reset').onclick=()=>{resetSim();updUI();};
+const hold=(id,k)=>{const b=$(id);const on=e=>{e.preventDefault();if(sim.mode!=='manual')setMode('manual');sim.keys[k]=1;},off=()=>sim.keys[k]=0;b.addEventListener('pointerdown',on);['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,off));};
+hold('#pL','L');hold('#pR','R');
+const typing=e=>/INPUT|SELECT|TEXTAREA/.test(e.target.tagName);
+addEventListener('keydown',e=>{if(typing(e))return;const k=e.key==='ArrowLeft'?'L':e.key==='ArrowRight'?'R':null;if(!k)return;e.preventDefault();if(sim.mode!=='manual')setMode('manual');sim.keys[k]=1;});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft')sim.keys.L=0;if(e.key==='ArrowRight')sim.keys.R=0;});
+
+/* ---------- step 1 baseline ---------- */
+$('#baseBtn').onclick=()=>{const rows=[['Aleatoria','random'],['Siempre →','right'],['A favor de la velocidad','follow']].concat(selRun?[[`Agente ${selRun.name}`,'agent']]:[]);
+ $('#baseTbl tbody').innerHTML=rows.map(([n,k])=>{const e=evalPolicy(POL[k],100,7);return`<tr><td>${n}</td><td class="n">${fmt(e.rew)}</td><td class="n">${fmt(e.sol,0)} %</td><td class="n">${fmt(e.steps)}</td></tr>`;}).join('');};
+
+/* ---------- step 3 discretization ---------- */
+const samples=[];{const r=rng(11);for(let k=0;k<60;k++){let p=-0.6+0.2*r(),v=0,t=0,term=false;const f=k%2;while(t<MAXT&&!term){[p,v,term]=envStep(p,v,f?(v<0?0:2):Math.floor(r()*3));t++;if(t%2===0)samples.push([p,v]);}}}
+const discSvg=fig('#discSvg',(s,W,Hh)=>{const N=+$('#bins').value,m={l:16,r:10,t:10,b:24};const iw=W-m.l-m.r,ih=Hh-m.t-m.b;
+ const X=p=>m.l+(p-MINP)/1.8*iw,Y=v=>Hh-m.b-(v+MAXV)/0.14*ih;const vis=new Set(samples.map(([p,v])=>idx(p,v,N)));
+ let cells='';vis.forEach(c=>{const i=Math.floor(c/N),j=c%N;cells+=`<rect x="${(m.l+i*iw/N).toFixed(1)}" y="${(m.t+(N-1-j)*ih/N).toFixed(1)}" width="${(iw/N).toFixed(1)}" height="${(ih/N).toFixed(1)}" fill="var(--sand)" opacity=".45"/>`;});
+ let grid='';for(let k=0;k<=N;k++){const x=m.l+k*iw/N,y=m.t+k*ih/N;grid+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.t}" y2="${Hh-m.b}"/><line x1="${m.l}" x2="${W-m.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>`;}
+ const dots=samples.filter((_,i)=>i%3===0).map(([p,v])=>`<circle cx="${X(p).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="1.3"/>`).join('');
+ s.innerHTML=`${cells}<g stroke="var(--line)" stroke-width="${N>35?.5:1}">${grid}</g><g fill="var(--ink)" opacity=".55">${dots}</g><line x1="${m.l}" x2="${W-m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--R)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W-m.r}" y="${Hh-6}" text-anchor="end" fill="var(--mut)">posición →</text><text x="${m.l+4}" y="${m.t+14}" fill="var(--mut)" style="paint-order:stroke;stroke:var(--pan);stroke-width:4px">velocidad ↑ (rojo: v = 0)</text>`;
+ $('#discStats').innerHTML=[['Estados (celdas)',(N*N).toLocaleString('es-ES')],['Valores Q (×3 acciones)',(3*N*N).toLocaleString('es-ES')],['Ancho de celda en posición',fmt(1.8/N,3)],['Ancho de celda en velocidad',fmt(0.14/N,4)],['Celdas visitadas por las muestras',`${vis.size} (${fmt(vis.size/N/N*100,0)} %)`],['Muestras por celda visitada',fmt(samples.length/vis.size,0)]].map(([a,b])=>`<tr><td>${a}</td><td class="n">${b}</td></tr>`).join('');});
+$('#bins').oninput=()=>{$('#binsV').textContent=$('#bins').value;discSvg._draw();};
+
+/* ---------- step 4 calculators ---------- */
+const num=id=>parseFloat($(id).value)||0;
+function calc(){const q=num('#cQ'),r=num('#cR'),m=num('#cM'),a=num('#cA'),g=num('#cG'),t=$('#cT').value==='1';const tg=r+(t?0:g*m),d=tg-q,nq=q+a*d;
+ $('#calcOut').innerHTML=`objetivo = r ${t?'(terminal: sin futuro)':`+ γ·maxQ = ${fmt(r,2)} + ${fmt(g,2)}·(${fmt(m,2)})`} = <b>${fmt(tg,3)}</b><br>error TD δ = objetivo − Q = ${fmt(tg,3)} − (${fmt(q,2)}) = <b>${fmt(d,3)}</b><br>Q nuevo = Q + α·δ = ${fmt(q,2)} + ${fmt(a,2)}·${fmt(d,3)} = <b>${fmt(nq,3)}</b>`;}
+$$('#cQ,#cR,#cM,#cA,#cG,#cT').forEach(e=>e.oninput=calc);calc();
+function epsBars(){const e=num('#eps'),q=[num('#q0'),num('#q1'),num('#q2')];const b=q.indexOf(Math.max(...q));$('#epsV').textContent=fmt(e,2);
+ $('#epsBars').innerHTML=q.map((_,i)=>{const pr=(i===b?1-e:0)+e/3;return`<div class="bar"><span>${['← izquierda','· nada','→ derecha'][i]}</span><span><i style="width:${(pr*100).toFixed(1)}%;background:${COL[i]}"></i></span><span>${fmt(pr*100,1)} %</span></div>`;}).join('');}
+$$('#eps,#q0,#q1,#q2').forEach(e=>e.oninput=epsBars);epsBars();
+
+/* ---------- step 5 trainer ---------- */
+const RUNCOL=['#e5432d','#2f7de1','#c58f2a','#7b4fd6','#1f9e74','#d6127e'];
+const PRESETS=[['A · Base',{}],['B · α alto',{alpha:.5}],['C · Rejilla gruesa',{N:6}],['D · Rejilla fina',{N:50}],['E · γ bajo',{gamma:.9}],['F · ε = 0 (solo Q optimista)',{eps0:0,eps1:0,decay:'const'}]];
+const BASE={alpha:.1,gamma:.99,eps0:.5,eps1:.01,decay:'lin',frac:50,N:20,episodes:5000,seed:42};
+const FIELDS={alpha:'#tA',gamma:'#tG',eps0:'#tE0',eps1:'#tE1',decay:'#tD',frac:'#tF',N:'#tN',episodes:'#tEp',seed:'#tS'};
+let pendingName='';
+const setForm=c=>Object.entries(FIELDS).forEach(([k,id])=>$(id).value=c[k]);
+const getForm=()=>{const c={};Object.entries(FIELDS).forEach(([k,id])=>c[k]=k==='decay'?$(id).value:parseFloat($(id).value));
+ c.alpha=clamp(c.alpha||.1,.001,1);c.gamma=clamp(isNaN(c.gamma)?.99:c.gamma,0,1);c.eps0=clamp(c.eps0||0,0,1);c.eps1=clamp(c.eps1||0,0,1);c.frac=clamp(c.frac||50,1,100);c.N=Math.round(clamp(c.N||20,2,60));c.episodes=Math.round(clamp(c.episodes||3000,100,20000));c.seed=Math.round(c.seed||0);return c;};
+$('#presets').innerHTML=PRESETS.map(([n],i)=>`<button data-p="${i}">${n}</button>`).join('');
+$$('[data-p]').forEach(b=>b.onclick=()=>{const[n,ch]=PRESETS[+b.dataset.p];setForm({...BASE,...ch});pendingName=n.split(' · ')[0];});
+let training=false,queue=[];
+function trainRun(c,name){return new Promise(done=>{
+ const{alpha,gamma,eps0,eps1,decay,N,episodes,seed}=c,T=Math.max(1,c.frac/100*episodes);
+ const epsAt=e=>decay==='const'?eps0:e>=T?eps1:decay==='lin'?eps0+(eps1-eps0)*e/T:eps0*Math.pow(Math.max(eps1,1e-4)/Math.max(eps0,1e-4),e/T);
+ const Q=new Float32Array(N*N*3),r=rng(seed),rew=new Int16Array(episodes),sol=new Uint8Array(episodes);let ep=0;
+ const chunk=()=>{const end=Math.min(episodes,ep+150);for(;ep<end;ep++){let p=-0.6+0.2*r(),v=0,s=idx(p,v,N),t=0,term=false;const eps=epsAt(ep);
+  while(t<MAXT){let a;const o=s*3;if(r()<eps)a=Math.floor(r()*3);else{const m=Math.max(Q[o],Q[o+1],Q[o+2]);const cs=[0,1,2].filter(k=>Q[o+k]===m);a=cs[Math.floor(r()*cs.length)];}
+   [p,v,term]=envStep(p,v,a);t++;const s2=idx(p,v,N),o2=s2*3;const tg=-1+(term?0:gamma*Math.max(Q[o2],Q[o2+1],Q[o2+2]));Q[o+a]+=alpha*(tg-Q[o+a]);s=s2;if(term)break;}
+  rew[ep]=-t;sol[ep]=term?1:0;}
+  $('#progBar').style.width=(ep/episodes*100)+'%';
+  if(ep<episodes)requestAnimationFrame(chunk);else{const run={name,cfg:c,Q,rew,sol,color:RUNCOL[runs.length%RUNCOL.length]};run.ev=evalPolicy((p,v)=>greedy(Q,idx(p,v,N)*3),100,1000);done(run);}};
+ chunk();});}
+async function addRun(c,name){runs.push(await trainRun(c,name));if(runs.length>6)runs.shift();selRun=runs[runs.length-1];renderRuns();}
+$('#trainBtn').onclick=async()=>{if(training)return;training=true;$('#trainBtn').textContent='Entrenando…';const c=getForm();await addRun(c,pendingName||`R${runs.length+1}`);pendingName='';training=false;$('#trainBtn').textContent='Entrenar y añadir';};
+$('#clearBtn').onclick=()=>{runs=[];selRun=null;renderRuns();};
+let metric='rew';
+$$('[data-met]').forEach(b=>b.onclick=()=>{metric=b.dataset.met;$$('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b));chartSvg._draw();});
+const smooth=(arr,w)=>{const o=[];let s=0;for(let i=0;i<arr.length;i++){s+=arr[i];if(i>=w)s-=arr[i-w];if(i>=w-1)o.push([i,s/w]);}return o;};
+const chartSvg=fig('#chartSvg',(s,W,Hh)=>{const m={l:48,r:16,t:12,b:34};
+ if(!runs.length){s.innerHTML=`<text x="${W/2}" y="${Hh/2}" text-anchor="middle" fill="var(--mut)">Entrena una configuración para ver su curva</text>`;return;}
+ const xmax=Math.max(...runs.map(r=>r.cfg.episodes)),sol=metric==='sol';
+ const ser=runs.map(r=>{const w=Math.min(100,Math.max(10,Math.floor(r.cfg.episodes/10)));const sm=smooth(Array.from(sol?r.sol:r.rew,x=>sol?x*100:x),w);const k=Math.max(1,Math.floor(sm.length/400));return{r,pts:sm.filter((_,i)=>i%k===0||i===sm.length-1)};});
+ let ymin=sol?0:-200,ymax=sol?100:Math.min(0,Math.ceil(Math.max(-100,...ser.flatMap(x=>x.pts.map(p=>p[1])))/20)*20+20);
+ const X=x=>m.l+x/xmax*(W-m.l-m.r),Y=y=>Hh-m.b-(y-ymin)/(ymax-ymin)*(Hh-m.t-m.b);
+ const yt=[];for(let k=0;k<=4;k++)yt.push(ymin+(ymax-ymin)*k/4);
+ const xt=[0,.25,.5,.75,1].map(f=>Math.round(xmax*f)).filter((_,i)=>W>=520||i%2===0);
+ s.innerHTML=yt.map(y=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--line)"/><text x="${m.l-6}" y="${Y(y)+4}" text-anchor="end" fill="var(--mut)">${Math.round(y)}${sol?' %':''}</text>`).join('')
+ +xt.map(x=>`<text x="${X(x)}" y="${Hh-m.b+18}" text-anchor="middle" fill="var(--mut)">${x.toLocaleString('es-ES')}</text>`).join('')
+ +`<text x="${W-m.r}" y="${Hh-2}" text-anchor="end" fill="var(--mut)">episodio</text>`
+ +ser.map(({r,pts})=>`<polyline fill="none" stroke="${r.color}" stroke-width="${r===selRun?3:2}" points="${pts.map(([x,y])=>`${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' ')}"/>`).join('')
+ +(sol?'':`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(-200)-1}" y2="${Y(-200)-1}" stroke="var(--N)" stroke-dasharray="5 4"/><text x="${W-m.r}" y="${Y(-200)-6}" text-anchor="end" fill="var(--mut)" style="paint-order:stroke;stroke:var(--pan);stroke-width:4px">aleatoria ≈ −200</text>`);});
+const epsTxt=c=>c.decay==='const'?`${c.eps0} constante`:`${c.eps0}→${c.eps1} ${c.decay==='lin'?'lineal':'exp.'} (${c.frac} %)`;
+function stats(r){const n=r.cfg.episodes,l=Math.min(100,n);let rs=0,ss=0;for(let i=n-l;i<n;i++){rs+=r.rew[i];ss+=r.sol[i];}return{first:r.sol.indexOf(1),rew:rs/l,sol:ss/l*100};}
+function renderRuns(){
+ $('#runsTbl tbody').innerHTML=runs.length?runs.map(r=>{const s=stats(r),c=r.cfg;return`<tr><td><span class="dot" style="background:${r.color}"></span></td><td>${r.name}</td><td class="n">${c.alpha}</td><td class="n">${c.gamma}</td><td>${epsTxt(c)}</td><td class="n">${c.N}×${c.N}</td><td class="n">${c.episodes.toLocaleString('es-ES')}</td><td class="n">${s.first<0?'nunca':s.first.toLocaleString('es-ES')}</td><td class="n">${fmt(s.rew)}</td><td class="n">${fmt(s.sol,0)} %</td><td class="n">${fmt(r.ev.sol,0)} %</td></tr>`;}).join(''):`<tr><td colspan="11" class="muted">Sin configuraciones. Pulsa un preset y «Entrenar y añadir».</td></tr>`;
+ $('#pmSel').innerHTML=runs.map((r,i)=>`<option value="${i}" ${r===selRun?'selected':''}>${r.name} · α ${r.cfg.alpha}, γ ${r.cfg.gamma}, N ${r.cfg.N}</option>`).join('');
+ $('#agentBtn').disabled=!selRun;chartSvg._draw();pmSvg._draw();renderCmp();}
+$('#pmSel').onchange=e=>{selRun=runs[+e.target.value];chartSvg._draw();pmSvg._draw();renderCmp();};
+$('#copyTbl').onclick=async()=>{const md=['| Config. | α | γ | ε | Discretización | Episodios | 1.ª meta | Rec. últ. 100 | % resueltos últ. 100 | Eval ε=0 |','|---|---|---|---|---|---|---|---|---|---|'].concat(runs.map(r=>{const s=stats(r),c=r.cfg;return`| ${r.name} | ${c.alpha} | ${c.gamma} | ${epsTxt(c)} | ${c.N}×${c.N} | ${c.episodes} | ${s.first<0?'nunca':s.first} | ${fmt(s.rew)} | ${fmt(s.sol,0)} % | ${fmt(r.ev.sol,0)} % |`;})).join('\n');
+ try{await navigator.clipboard.writeText(md);$('#copyMsg').textContent='Copiada.';}catch{$('#copyMsg').textContent='El navegador no permite copiar aquí.';}};
+
+/* ---------- step 6 ---------- */
+const pmSvg=fig('#pmSvg',(s,W,Hh)=>{if(!selRun){s.innerHTML=`<text x="${W/2}" y="${Hh/2}" text-anchor="middle" fill="var(--mut)">Entrena una configuración en el paso 5</text>`;return;}
+ const N=selRun.cfg.N,Q=selRun.Q,m={l:22,r:8,t:8,b:24},iw=W-m.l-m.r,ih=Hh-m.t-m.b,cw=iw/N,ch=ih/N;let cells='';
+ for(let i=0;i<N;i++)for(let j=0;j<N;j++){const o=(i*N+j)*3;const un=Q[o]===0&&Q[o+1]===0&&Q[o+2]===0;cells+=`<rect x="${(m.l+i*cw).toFixed(1)}" y="${(m.t+(N-1-j)*ch).toFixed(1)}" width="${(cw+.4).toFixed(1)}" height="${(ch+.4).toFixed(1)}" fill="${un?'light-dark(#e9e5dc,#22303d)':COL[greedy(Q,o)]}"/>`;}
+ const y0=m.t+ih/2,gx=m.l+(GOAL-MINP)/1.8*iw;
+ s.innerHTML=`<style>rect[fill^="light"]{fill:var(--pan)}</style>${cells}<line x1="${m.l}" x2="${W-m.r}" y1="${y0}" y2="${y0}" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 4"/><line x1="${gx}" x2="${gx}" y1="${m.t}" y2="${Hh-m.b}" stroke="var(--flag)" stroke-width="2"/>
+ <text x="${W-m.r}" y="${Hh-6}" text-anchor="end" fill="var(--mut)">posición →</text><text transform="translate(14,${m.t+ih/2}) rotate(-90)" text-anchor="middle" fill="var(--mut)">velocidad (− abajo, + arriba)</text>`;});
+function renderCmp(){if(!selRun){$('#cmpBars').innerHTML='<p class="muted">Entrena una configuración en el paso 5.</p>';return;}const rnd=evalPolicy(POL.random,100,1000),ag=selRun.ev;
+ const row=(l,v,max,c,u)=>`<div class="bar"><span>${l}</span><span><i style="width:${(v/max*100).toFixed(1)}%;background:${c}"></i></span><span>${fmt(v,u?0:1)}${u}</span></div>`;
+ $('#cmpBars').innerHTML=`<p class="muted" style="margin:0">% de episodios resueltos</p>${row('Aleatoria',rnd.sol,100,'var(--N)',' %')}${row(selRun.name,ag.sol,100,selRun.color,' %')}<p class="muted" style="margin:6px 0 0">Pasos medios (menos es mejor)</p>${row('Aleatoria',rnd.steps,200,'var(--N)','')}${row(selRun.name,ag.steps,200,selRun.color,'')}`;}
+$('#watchBtn').onclick=()=>{if(!selRun)return;setMode('agent');$('#simSvg').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'});};
+
+/* ---------- checklist ---------- */
+const CHK=['Notebook .ipynb que se ejecuta desde cero (Desconectar y eliminar entorno → Ejecutar todo)','Versión de gymnasium y parámetros del entorno indicados','Línea base aleatoria con ≥100 episodios','MDP formulado y propiedad de Markov justificada','Discretización justificada (gruesa frente a fina)','Q-Learning con α, γ y ε identificados','≥3 configuraciones con semilla fija','Registro de recompensa, pasos y % resueltos por episodio','Tabla de configuraciones (α, γ, ε, decaimiento, discretización, episodios)','Curva de aprendizaje suavizada','Comparación cuantitativa frente a la política aleatoria','Interpretación: ¿usa la inercia? (mapa de política)','Limitaciones del tabular y cambios con redes neuronales','Conclusiones: política, recompensa, exploración/explotación, Q-Learning','Informe PDF de 4–6 páginas (sin portada ni referencias)'];
+let done={};try{done=JSON.parse(localStorage.getItem('mountain-car-check')||'{}');}catch{}
+const prog=()=>window.atlasProgress?.(Object.values(done).filter(Boolean).length,CHK.length,'tareas');
+$('#check').innerHTML=CHK.map((t,i)=>`<li><label><input type="checkbox" id="ck${i}" ${done[i]?'checked':''}><span>${t}</span></label></li>`).join('');
+$('#check').onchange=e=>{done[e.target.id.slice(2)]=e.target.checked;try{localStorage.setItem('mountain-car-check',JSON.stringify(done));}catch{}prog();};
+prog();
+
+/* ---------- copy buttons ---------- */
+$$('.cp').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='Copiado';}catch{b.textContent='No disponible';}setTimeout(()=>b.textContent='Copiar',1500);});
+
+/* ---------- boot ---------- */
+setMode('follow');requestAnimationFrame(tick);
+(async()=>{pendingName='';await addRun({...BASE},'A');await addRun({...BASE,N:6},'C');setForm(BASE);$('#baseBtn').click();})();
+}
+</script>
+</body>
+</html>
