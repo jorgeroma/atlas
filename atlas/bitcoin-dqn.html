@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bitcoin con DQN</title>
+<script src="../atlas.js"></script>
+<meta name="description" content="Guía para entrenar un agente DQN que opera Bitcoin en un mercado simulado: datos y variables sin fuga, split temporal, entorno Gymnasium con costes, red principal, red objetivo y replay buffer, ε-greedy, selección de hiperparámetros y backtest contra buy-and-hold. Mini-mercado jugable, datos reales y soluciones tras spoilers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a study guide that lets you poke every mechanism before coding it
+   IDEA an exchange's trading ticket: each step is an order you fill in, with the real BTC tape behind it
+   PICTURE the real BTC price 2018-2025 on a Bitcoin-orange band, split into train / validation / test zones
+   COLOUR Bitcoin orange #f7931a band, near-black ink, buy green, sell red, validation blue
+   TYPE Archivo 800 for titles, Archivo text, JetBrains Mono for code and numbers
+   LAYOUT laptop: title band with full-width chart, then steps as text | interactive pairs. Phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15100a);--ink:light-dark(#1b1309,#f3ece2);--mut:light-dark(#6b5d4d,#b3a38f);--btc:#f7931a;--btc2:light-dark(#b85f00,#ffb24d);--pan:light-dark(#fbf4ea,#211910);--line:light-dark(#ead9c2,#3a2c1c);--buy:light-dark(#0f8a4f,#3ccf8a);--sell:light-dark(#d23a2a,#ff6b5b);--hold:light-dark(#8a7b6a,#9d8e7c);--val:light-dark(#2b6fd6,#6fa3ff);--code:#1b1309}
+:root{--accent:var(--btc2);--surface:var(--pan);--atlas-scroll:var(--btc2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;text-wrap:balance;margin:0 0 .45em}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(26px,3.2vw,36px)}h3{font-size:19px;margin-top:1.2em}
+p,li{max-width:70ch}p{margin:.4em 0 .8em}
+a{color:inherit}
+code,pre,.num{font-family:"JetBrains Mono",ui-monospace,monospace}
+code{font-size:.9em;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--btc);color:#1b1309}
+.hero p{max-width:62ch;font-size:17px}
+.hero .fig{min-height:clamp(260px,38vw,420px);margin-top:18px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Archivo,sans-serif}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.nav .in{display:flex;align-items:center;gap:8px;padding:6px max(5vw,16px);max-width:1240px;margin:0 auto}
+.scroll{display:flex;gap:4px;overflow-x:auto;flex:1}
+.mhead{display:none}
+.scroll a{flex:none;text-decoration:none;padding:8px 12px;border-radius:6px;font-weight:600;font-size:14px}
+.scroll a:hover,.scroll a:focus-visible{background:var(--pan)}
+@media(max-width:900px){.nav{position:static}}
+@media(max-width:768px){.mhead{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20;height:calc(48px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 16px 0;background:var(--btc);color:#1b1309;font:800 18px Archivo,sans-serif}.mhead-theme{margin-left:auto}.mhead .theme-toggle{width:34px;height:34px;font-size:16px}.nav .theme-slot{display:none}html{scroll-padding-top:60px}}
+.phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:8px}
+.ph{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.ph b{display:block;font-size:18px}.ph span{color:var(--mut);font-size:14px}
+.step{border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,3vw,44px);align-items:start}
+.tag{display:inline-block;background:var(--btc);color:#1b1309;font-weight:800;border-radius:6px;padding:2px 10px;margin-bottom:10px}
+.tips{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:10px 16px 10px 34px;margin:12px 0}
+.tips li{margin:4px 0}
+.panel{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:16px}
+details.sp{border:2px dashed var(--btc);border-radius:10px;margin:14px 0;background:var(--bg)}
+details.sp>summary{cursor:pointer;padding:12px 16px;font-weight:700;min-height:44px;list-style:none}
+details.sp>summary::before{content:"▸ ";color:var(--btc2)}details.sp[open]>summary::before{content:"▾ "}
+details.sp>div{padding:0 16px 14px}
+.pw{position:relative}
+pre{background:var(--code);color:#f3ece2;border-radius:8px;padding:14px;font-size:13.5px;line-height:1.5;overflow-x:auto;margin:8px 0}
+.cp{position:absolute;top:6px;right:6px;background:#3a2c1c;color:#f3ece2;border:0;border-radius:6px;padding:6px 10px;font:600 13px Archivo;cursor:pointer;min-height:32px}
+button,.btn{font:600 15px Archivo,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--btc)}button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--btc);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg)}
+.b-buy{background:var(--buy);color:#fff;border-color:var(--buy)}.b-sell{background:var(--sell);color:#fff;border-color:var(--sell)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+label{font-size:14px;color:var(--mut)}
+input[type=range]{accent-color:var(--btc);width:100%;min-height:32px}
+input[type=number]{font:16px "JetBrains Mono",monospace;width:7.5em;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:8px;margin:10px 0}
+.kv div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kv small{display:block;color:var(--mut);font-size:13px}.kv b{font:600 17px "JetBrains Mono",monospace;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;font-family:"JetBrains Mono",monospace;white-space:nowrap}
+.tw{overflow-x:auto}
+.pos{color:var(--buy)}.neg{color:var(--sell)}.mut{color:var(--mut)}
+.msg{min-height:1.6em;font-size:14px;color:var(--mut)}
+.raw{background:var(--code);color:#f3ece2;font:13px/1.6 "JetBrains Mono",monospace;padding:10px 12px;border-radius:8px;overflow-x:auto;white-space:pre}
+.bars .r{display:grid;grid-template-columns:3.2em minmax(0,1fr) 5.5em;gap:8px;align-items:center;margin:4px 0;font-size:14px}
+.bars .t{height:18px;position:relative;background:var(--bg);border-radius:3px}
+.bars .t i{position:absolute;top:0;bottom:0;border-radius:3px}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 30px}
+.nd{border:2px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;position:relative;transition:border-color .2s,box-shadow .2s}
+.nd b{display:block}.nd small{color:var(--mut);font-size:13px}
+.nd.on{border-color:var(--btc);box-shadow:0 0 0 4px color-mix(in srgb,var(--btc) 30%,transparent)}
+.nd.cp2{border-color:var(--val);box-shadow:0 0 0 4px color-mix(in srgb,var(--val) 30%,transparent)}
+.ar{position:absolute;color:var(--btc2);font-weight:800}
+.check li{list-style:none;margin:6px 0}.check{padding-left:4px}
+.check input{width:20px;height:20px;accent-color:var(--btc);vertical-align:-4px;margin-right:8px}
+footer{background:var(--btc);color:#1b1309;font-size:14px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.flow{grid-template-columns:minmax(0,1fr)}.ar{display:none}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){.nd{transition:none}}
+</style>
+</head>
+<body>
+<div class="mhead">Bitcoin · DQN<span class="mhead-theme" data-atlas-theme></span></div>
+<header class="band hero">
+<div class="wrap">
+<h1>Bitcoin con DQN, paso a paso</h1>
+<p>Guía para la actividad UA4. Cada paso tiene qué pide, por qué importa, consejos, un widget para tocar el concepto con datos reales y un spoiler con la solución. Intenta cada paso antes de abrirlo.</p>
+<div class="fig" id="heroFig"><svg id="hero" role="img" aria-label="Precio diario de Bitcoin 2018 a 2025 en escala logarítmica, con las zonas de entrenamiento, validación y test"></svg></div>
+</div>
+</header>
+<nav class="nav" aria-label="Pasos"><div class="in"><div class="scroll">
+<a href="#mapa">Mapa</a><a href="#paso-1">1 Datos</a><a href="#paso-2">2 Variables</a><a href="#paso-3">3–4 Split y escala</a><a href="#paso-5">5–6 Entorno</a><a href="#paso-7">7 DQN</a><a href="#paso-8">8 ε-greedy</a><a href="#paso-9">9 Hiperparámetros</a><a href="#paso-10">10 Test</a><a href="#paso-11">11 Análisis</a><a href="#entrega">Entrega</a>
+</div><span class="theme-slot" data-atlas-theme></span></div></nav>
+
+<section class="band" id="mapa"><div class="wrap">
+<h2>Lo que de verdad se evalúa es el método, no ganar dinero</h2>
+<p>El enunciado lo dice claro: un agente que pierde contra <i>buy-and-hold</i> puede sacar nota alta si el diseño es limpio. Los cuatro pecados que hay que evitar: <b>mirar el futuro</b> en las variables, <b>mezclar periodos</b> en el split, <b>escalar con todo el dataset</b> y <b>elegir hiperparámetros mirando test</b>.</p>
+<div class="phases">
+<div class="ph"><b>Datos</b><span>Pasos 1–4: cargar, variables, split, escalado</span></div>
+<div class="ph"><b>Entorno</b><span>Pasos 5–6: estado, acciones, recompensa con costes</span></div>
+<div class="ph"><b>Agente</b><span>Pasos 7–9: DQN, exploración, 3 configuraciones</span></div>
+<div class="ph"><b>Evaluación</b><span>Pasos 10–11: test una sola vez, baselines, análisis</span></div>
+</div>
+<ul class="tips">
+<li>Trabaja en el notebook base de Colab: cada sección tiene <code>TODO</code> y una celda de comprobación con <code>assert</code> que te dice si vas bien.</li>
+<li>Empieza con pocos episodios (10–20) para que todo funcione de punta a punta; sube a 100+ solo al final.</li>
+<li>El notebook de ejemplo del campus usa Q-learning tabular con precios discretizados y <b>no</b> separa train/test. Sirve de idea, no de plantilla: aquí todo eso cambia.</li>
+</ul>
+</div></section>
+
+<section class="band step" id="paso-1"><div class="wrap two">
+<div>
+<span class="tag">Paso 1</span>
+<h2>El CSV no viene en formato inglés: léelo bien antes de nada</h2>
+<p>Pide comprobar tipos, nulos, orden cronológico y duplicados, y quedarte con Date, Open, High, Low, Close y Volume. El fichero de Zenodo tiene sorpresas: separador <code>;</code>, decimales con coma, miles con punto, fechas tipo <code>31-oct-25</code>, codificación latin-1, columnas en español y <b>orden descendente</b>. Va de sep-2014 a <b>31-oct-2025</b>, así que test cubre ene-2024 a oct-2025.</p>
+<ul class="tips">
+<li>Si <code>Close</code> sale como <code>object</code>, algo está mal leído. Nunca sigas con texto en columnas numéricas.</li>
+<li>Renombra las columnas por posición: el nombre de “Mínimo” trae un carácter raro.</li>
+<li>Los meses están en español (<code>ene, abr, ago, dic</code>): <code>pd.to_datetime</code> no los entiende solo. Un diccionario de meses resuelve.</li>
+<li>Ordena ascendente antes de calcular nada: un <code>pct_change</code> sobre datos al revés calcula retornos hacia atrás.</li>
+<li>Comprueba también huecos entre fechas y que <code>Low ≤ Open, Close ≤ High</code>.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 1</summary><div><div class="pw"><pre><code>URL = "https://zenodo.org/records/17566064/files/btc_usd_historico_diario_2014_2025.csv"
+raw = pd.read_csv(URL, sep=";", decimal=",", thousands=".", encoding="latin-1")
+raw.columns = ["Date", "Open", "High", "Low", "Close", "AdjClose", "Volume"]
+
+MESES = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+         "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12}
+def parse_fecha(s):
+    d, m, y = s.strip().split("-")
+    return pd.Timestamp(year=2000 + int(y), month=MESES[m], day=int(d))
+
+raw["Date"] = raw["Date"].map(parse_fecha)
+df = raw[["Date", "Open", "High", "Low", "Close", "Volume"]].copy()
+
+print(df.dtypes)
+print("Nulos:", df.isna().sum().sum())
+print("Fechas duplicadas:", df.duplicated("Date").sum())
+print("¿Ascendente?", df["Date"].is_monotonic_increasing)   # False: viene al revés
+
+df = df.sort_values("Date").drop_duplicates("Date").reset_index(drop=True)
+print("Días entre filas:", df["Date"].diff().dt.days.value_counts().to_dict())
+ok = (df.High &gt;= df[["Open", "Close"]].max(axis=1)) &amp; (df.Low &lt;= df[["Open", "Close"]].min(axis=1))
+print("Velas coherentes:", ok.mean())</code></pre></div>
+<p>Resultado esperado: 0 nulos, 0 duplicados, orden descendente corregido, todos los saltos de 1 día, velas 100 % coherentes. Documéntalo en el informe aunque salga limpio: la comprobación es lo que puntúa.</p></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Lo que ve pandas según cómo lo leas</h3>
+<p class="mut" style="font-size:14px;margin-top:0">Primeras líneas reales del fichero:</p>
+<div class="raw">Fecha;Apertura;Maximo;Mi­nimo;Cierre;Cierre Ajustado;Volumen
+31-oct-25;108.304,41;111.031,82;108.288,27;109.556,16;109.556,16;60.090.359.560
+30-oct-25;110.059,20;111.612,35;106.376,69;108.305,55;108.305,55;69.673.964.814</div>
+<div class="row" role="group" aria-label="Forma de leer"><button id="rdA" class="on">pd.read_csv(URL)</button><button id="rdB">con sep, decimal, thousands, encoding</button></div>
+<div class="tw"><table id="rdT"></table></div>
+<p class="msg" id="rdM"></p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-2"><div class="wrap two">
+<div>
+<span class="tag">Paso 2</span>
+<h2>Cada variable solo puede mirar hacia atrás</h2>
+<p>Mínimo: retorno diario, retorno acumulado de 5 días, distancia a una media móvil, volatilidad histórica y variación de volumen. La regla de oro: el valor en la fecha <i>t</i> se calcula con datos hasta el cierre de <i>t</i>, nunca de <i>t+1</i>.</p>
+<ul class="tips">
+<li><code>pct_change</code>, <code>rolling(n)</code> y <code>diff</code> de pandas miran al pasado por defecto. El peligro está en <code>shift(-1)</code>, <code>rolling(center=True)</code> y en cualquier cosa calculada con todo el dataset.</li>
+<li>Usa los datos de 2014–2017 como “calentamiento” de las ventanas: así 2018 empieza sin <code>NaN</code> y no pierdes días de train.</li>
+<li>Calcular variables causales sobre la serie completa es correcto: en la primera fila de 2023 usar días de 2022 es pasado legítimo. Lo que no es correcto es el escalado (paso 4).</li>
+<li>Usa el logaritmo para el volumen: varía en órdenes de magnitud.</li>
+<li>Guarda <code>Close</code> aparte: el entorno lo necesita para valorar la cartera, pero no es una variable de estado (no es estacionario).</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 2</summary><div><div class="pw"><pre><code>f = df.set_index("Date")
+feat = pd.DataFrame(index=f.index)
+feat["ret_1"]     = f.Close.pct_change()                       # retorno diario
+feat["ret_5"]     = f.Close.pct_change(5)                      # retorno acumulado 5 días
+feat["dist_ma20"] = f.Close / f.Close.rolling(20).mean() - 1   # distancia a media móvil 20
+feat["vol_20"]    = feat["ret_1"].rolling(20).std()            # volatilidad histórica 20 días
+feat["vol_chg"]   = np.log(f.Volume).diff()                    # variación de log-volumen
+feat["Close"]     = f.Close                                    # NO es variable de estado
+FEATURES = ["ret_1", "ret_5", "dist_ma20", "vol_20", "vol_chg"]
+
+feat = feat.loc["2018-01-01":].dropna()    # 2014-2017 solo sirve de calentamiento</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Visor de ventanas: mueve el día de decisión</h3>
+<div class="fig" style="min-height:250px"><svg id="ffig" role="img" aria-label="Precio alrededor del día elegido con la ventana de 20 días usada por la media móvil"></svg></div>
+<label for="fT">Día de decisión <span id="fD" class="num"></span></label>
+<input type="range" id="fT">
+<div class="row"><button id="fL">Modo fuga: OFF</button><span class="msg" id="fLm" style="flex:1 1 14em"></span></div>
+<div class="kv" id="fK"></div>
+</div>
+</div></section>
+
+<section class="band step" id="paso-3"><div class="wrap two">
+<div>
+<span class="tag">Pasos 3 y 4</span>
+<h2>Cortar por fechas, y escalar solo con train</h2>
+<p>Train 2018–2022, validación 2023, test 2024–2025. Test no se toca hasta el final: ni para elegir hiperparámetros, ni para decidir cuándo parar, ni para “echar un vistazo”. Si escalas, <code>mean</code> y <code>std</code> salen solo de train y se reutilizan tal cual en validación y test.</p>
+<ul class="tips">
+<li>Nada de <code>train_test_split</code> ni <code>shuffle</code>: en series temporales mezclar fechas filtra el futuro en el entrenamiento.</li>
+<li>Pon un <code>assert</code> que compruebe que la última fecha de train es anterior a la primera de validación, y así con test.</li>
+<li>Mira el panel: con los parámetros de train, la volatilidad media de 2023 queda muy por debajo de 0. Eso <b>no</b> es un error, es la no estacionariedad en directo. Apúntalo para el análisis.</li>
+<li>Si usas <code>StandardScaler</code>, <code>fit</code> una sola vez sobre train y <code>transform</code> en los tres conjuntos.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución de los pasos 3 y 4</summary><div><div class="pw"><pre><code>train = feat.loc[:"2022-12-31"]
+val   = feat.loc["2023-01-01":"2023-12-31"]
+test  = feat.loc["2024-01-01":]
+assert train.index.max() &lt; val.index.min() and val.index.max() &lt; test.index.min()
+print(len(train), len(val), len(test))     # 1826 365 670
+
+mu, sd = train[FEATURES].mean(), train[FEATURES].std()   # SOLO train
+def scale(d):
+    return ((d[FEATURES] - mu) / sd).to_numpy(np.float32)
+
+Xtr, Xva, Xte = scale(train), scale(val), scale(test)
+Ptr, Pva, Pte = train.Close.to_numpy(), val.Close.to_numpy(), test.Close.to_numpy()</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Split temporal frente a split aleatorio</h3>
+<div class="row" role="group" aria-label="Tipo de split"><button id="sT" class="on">Temporal (correcto)</button><button id="sR">Aleatorio (fuga)</button></div>
+<div class="fig" style="min-height:70px"><svg id="sfig" role="img" aria-label="Cada día de 2018 a 2025 coloreado según su conjunto"></svg></div>
+<p class="msg" id="sM"></p>
+<h3>Media de cada conjunto tras escalar con parámetros de train</h3>
+<div class="tw"><table id="scT"></table></div>
+<p class="msg">Ideal en train: media 0 y desviación 1. Lo que se aleja en validación y test es el mercado cambiando de régimen.</p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-5"><div class="wrap two">
+<div>
+<span class="tag">Pasos 5 y 6</span>
+<h2>Un entorno Gym donde el agente decide al cierre y cobra al día siguiente</h2>
+<p>Estado = variables de mercado escaladas + posición actual (0 fuera, 1 dentro). Tres acciones: 0 mantener, 1 comprar, 2 vender. Sin apalancamiento ni cortos: o todo en efectivo o todo en BTC. Recompensa = variación del valor de la cartera con un coste explícito del 0,1 % por operación.</p>
+<ul class="tips">
+<li>Define el orden temporal y escríbelo: en el día <i>t</i> el agente ve el estado, opera al precio de cierre de <i>t</i>, y la recompensa sale del valor en <i>t+1</i>. Así no hay forma de “ver” el precio con el que cobra.</li>
+<li>Comprar estando dentro o vender estando fuera: trátalo como mantener (sin coste). Alternativa válida: penalizarlo. Justifica tu elección.</li>
+<li>Usa <code>log(V<sub>t+1</sub>/V<sub>t</sub>)</code> como recompensa: escala parecida en todo el periodo aunque BTC pase de 4.000 a 120.000 $. Si usas la diferencia en dólares, los años caros dominan.</li>
+<li>El coste se resta del valor de la cartera en el momento de operar, así entra solo en la recompensa. Sin coste, el agente aprende a operar cada día sin castigo: juega en el panel con el coste a 0 y a 1 %.</li>
+<li>Hereda de <code>gymnasium.Env</code> y respeta <code>reset() → (obs, info)</code> y <code>step() → (obs, r, terminated, truncated, info)</code>.</li>
+<li>Para entrenar, episodios de ventanas aleatorias (por ejemplo, 365 días) dentro de train dan más variedad que repetir siempre 2018–2022 entero.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución de los pasos 5 y 6</summary><div><div class="pw"><pre><code>class BTCTradingEnv(gym.Env):
+    HOLD, BUY, SELL = 0, 1, 2
+
+    def __init__(self, X, prices, fee=0.001, initial_cash=10_000, episode_len=None):
+        self.X, self.p, self.fee, self.cash0, self.L = X, prices, fee, initial_cash, episode_len
+        self.observation_space = spaces.Box(-np.inf, np.inf, (X.shape[1] + 1,), np.float32)
+        self.action_space = spaces.Discrete(3)
+
+    def _obs(self):
+        return np.append(self.X[self.t], np.float32(self.pos)).astype(np.float32)
+
+    def _value(self, t):
+        return self.cash + self.btc * self.p[t]
+
+    def reset(self, seed=None, options=None):
+        super().reset(seed=seed)
+        n = len(self.p)
+        self.start = 0 if self.L is None else int(self.np_random.integers(0, n - self.L))
+        self.end = n - 1 if self.L is None else self.start + self.L
+        self.t, self.cash, self.btc, self.pos, self.trades = self.start, float(self.cash0), 0.0, 0, 0
+        return self._obs(), {}
+
+    def step(self, action):
+        price, v_before = self.p[self.t], self._value(self.t)
+        if action == self.BUY and self.pos == 0:
+            self.btc = self.cash * (1 - self.fee) / price
+            self.cash, self.pos, self.trades = 0.0, 1, self.trades + 1
+        elif action == self.SELL and self.pos == 1:
+            self.cash = self.btc * price * (1 - self.fee)
+            self.btc, self.pos, self.trades = 0.0, 0, self.trades + 1
+        # acción inválida = mantener, sin coste
+        self.t += 1
+        v_after = self._value(self.t)
+        reward = math.log(v_after / v_before)          # incluye el coste pagado hoy
+        terminated = self.t &gt;= self.end
+        return self._obs(), reward, terminated, False, {"value": v_after, "trades": self.trades}</code></pre></div>
+<p>Comprobación rápida: comprar el día 0 y mantener debe dar <code>V_final = 10.000 · (1 − 0,001) · P_final / P_0</code>.</p></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Sé el agente: 30 días de mercado real de train</h3>
+<div class="fig" style="min-height:230px"><svg id="mfig" role="img" aria-label="Precio de los días ya vistos, el futuro está oculto"></svg></div>
+<div class="row"><button id="mH">Mantener</button><button id="mB" class="b-buy">Comprar</button><button id="mS" class="b-sell">Vender</button><button id="mN">Nuevo episodio</button></div>
+<label for="mF">Coste por operación: <b id="mFv" class="num"></b></label>
+<input type="range" id="mF" min="0" max="1" step="0.05" value="0.1">
+<div class="kv" id="mK"></div>
+<p class="msg" id="mM"></p>
+<p class="mut" style="font-size:14px">Estado que recibiría la red (sin escalar): <code id="mS0"></code></p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-7"><div class="wrap two">
+<div>
+<span class="tag">Paso 7</span>
+<h2>Tres piezas: red principal, red objetivo y replay buffer</h2>
+<p>La <b>red principal</b> Q(s,·;θ) devuelve un valor por acción y es la que se entrena. La <b>red objetivo</b> Q(s,·;θ⁻) es una copia congelada que solo calcula el objetivo y se sincroniza cada C pasos. El <b>replay buffer</b> guarda tuplas (s, a, r, s′, done) y se muestrean minibatches aleatorios para romper la correlación entre días consecutivos (Mnih et al., 2015).</p>
+<p>Objetivo de Bellman: <code>y = r + γ · max<sub>a′</sub> Q(s′, a′; θ⁻) · (1 − done)</code>. Pérdida: Huber (o MSE) entre <code>Q(s, a; θ)</code> e <code>y</code>.</p>
+<ul class="tips">
+<li>Un MLP pequeño basta: 6 entradas → 64 → 64 → 3. Con 1.826 días de train, una red grande sobreajusta.</li>
+<li>Calcula el objetivo dentro de <code>torch.no_grad()</code>: el gradiente solo debe ir a la red principal.</li>
+<li>Usa <code>gather</code> para quedarte con Q(s,a) de la acción tomada, no con las tres.</li>
+<li>No aprendas hasta tener unas 1.000 transiciones en el buffer.</li>
+<li>Recorta gradientes (<code>clip_grad_norm_</code>) y usa Huber: las recompensas financieras tienen colas gordas.</li>
+<li>El esquema del panel te vale como base del “esquema de arquitectura” que pide la entrega: rehazlo con tus valores.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 7</summary><div><div class="pw"><pre><code>class QNet(nn.Module):
+    def __init__(self, n_in, n_out, hidden=64):
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(n_in, hidden), nn.ReLU(),
+                                 nn.Linear(hidden, hidden), nn.ReLU(),
+                                 nn.Linear(hidden, n_out))
+    def forward(self, x):
+        return self.net(x)
+
+class ReplayBuffer:
+    def __init__(self, capacity):
+        self.buf = deque(maxlen=capacity)
+    def push(self, s, a, r, s2, done):
+        self.buf.append((s, a, r, s2, done))
+    def sample(self, batch_size):
+        s, a, r, s2, d = zip(*random.sample(self.buf, batch_size))
+        return (torch.tensor(np.array(s)), torch.tensor(a).long(), torch.tensor(r).float(),
+                torch.tensor(np.array(s2)), torch.tensor(d).float())
+    def __len__(self):
+        return len(self.buf)
+
+class DQNAgent:
+    def __init__(self, n_in, n_out, lr=1e-3, gamma=0.99, hidden=64, buffer_size=50_000,
+                 batch_size=64, target_sync=500, eps_start=1.0, eps_end=0.05, eps_decay=0.97):
+        self.q = QNet(n_in, n_out, hidden)
+        self.q_target = QNet(n_in, n_out, hidden)
+        self.q_target.load_state_dict(self.q.state_dict()); self.q_target.eval()
+        self.opt = torch.optim.Adam(self.q.parameters(), lr=lr)
+        self.buffer = ReplayBuffer(buffer_size)
+        self.gamma, self.batch_size, self.target_sync, self.n_out = gamma, batch_size, target_sync, n_out
+        self.eps, self.eps_end, self.eps_decay = eps_start, eps_end, eps_decay
+        self.steps = 0
+
+    def act(self, s, greedy=False):
+        if not greedy and random.random() &lt; self.eps:
+            return random.randrange(self.n_out)
+        with torch.no_grad():
+            return int(self.q(torch.as_tensor(s).unsqueeze(0)).argmax(1).item())
+
+    def learn(self):
+        if len(self.buffer) &lt; max(self.batch_size, 1000):
+            return None
+        s, a, r, s2, d = self.buffer.sample(self.batch_size)
+        q_sa = self.q(s).gather(1, a.unsqueeze(1)).squeeze(1)
+        with torch.no_grad():
+            y = r + self.gamma * self.q_target(s2).max(1).values * (1 - d)
+        loss = nn.functional.smooth_l1_loss(q_sa, y)
+        self.opt.zero_grad(); loss.backward()
+        nn.utils.clip_grad_norm_(self.q.parameters(), 10); self.opt.step()
+        self.steps += 1
+        if self.steps % self.target_sync == 0:              # copia dura cada C pasos
+            self.q_target.load_state_dict(self.q.state_dict())
+        return loss.item()
+
+    def decay_eps(self):
+        self.eps = max(self.eps_end, self.eps * self.eps_decay)</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Un paso de entrenamiento, pieza a pieza</h3>
+<div class="flow" id="flow">
+<div class="nd" id="n0"><b>Entorno</b><small>día t → (s, a, r, s′, done)</small><span class="ar" style="right:-24px;top:40%">→</span></div>
+<div class="nd" id="n1"><b>Replay buffer</b><small>tamaño: <span id="bz" class="num">0</span></small><span class="ar" style="right:-24px;top:40%">→</span></div>
+<div class="nd" id="n2"><b>Minibatch aleatorio</b><small>64 tuplas sin orden</small><span class="ar" style="left:40%;bottom:-26px">↓</span></div>
+<div class="nd" id="n5"><b>Red objetivo θ⁻</b><small>con s′ del minibatch: y = r + γ·max Q(s′)</small><span class="ar" style="right:-24px;top:40%">→</span></div>
+<div class="nd" id="n4"><b>Pérdida Huber</b><small>Q(s,a) frente a y</small><span class="ar" style="right:-24px;top:40%">→</span></div>
+<div class="nd" id="n3"><b>Red principal θ</b><small>Q(s,a) del minibatch; recibe el gradiente</small></div>
+</div>
+<div class="row" style="margin-top:18px"><button id="dS">Un paso</button><button id="dR">Reiniciar</button></div>
+<label for="dC">Sincronizar red objetivo cada C = <b id="dCv" class="num"></b> pasos</label>
+<input type="range" id="dC" min="2" max="10" value="4">
+<p class="msg" id="dM">Pulsa “Un paso”.</p>
+<h3>Calculadora del objetivo</h3>
+<div class="row">
+<label>r <input type="number" id="cR" value="0.012" step="0.001"></label>
+<label>γ <input type="number" id="cG" value="0.99" step="0.01" min="0" max="1"></label>
+<label>max Q(s′) <input type="number" id="cQ" value="0.05" step="0.01"></label>
+<label>Q(s,a) <input type="number" id="cS" value="0.03" step="0.01"></label>
+<label><input type="checkbox" id="cD"> done</label>
+</div>
+<p class="num" id="cO" style="font-size:15px"></p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-8"><div class="wrap two">
+<div>
+<span class="tag">Paso 8</span>
+<h2>Explorar mucho al principio y casi nada al final</h2>
+<p>ε-greedy: con probabilidad ε acción aleatoria; si no, <code>argmax Q</code>. ε baja con el tiempo. Hay que registrar recompensa por episodio, pérdida media y ε, y graficarlos.</p>
+<ul class="tips">
+<li>Calcula el decaimiento para que ε llegue al mínimo hacia el 60–80 % de los episodios. Con <code>0,995</code> por episodio y 120 episodios, ε sigue en 0,55: casi todo es azar.</li>
+<li>Guarda un <code>DataFrame</code> por configuración con <code>episode, reward, loss, epsilon, trades</code>. Te sirve para las gráficas y la tabla.</li>
+<li>La recompensa por episodio con ventanas aleatorias es ruidosa: grafica también una media móvil de 10 episodios.</li>
+<li>La pérdida en DQN no baja de forma monótona como en supervisado (el objetivo se mueve). Dilo en el informe.</li>
+<li>En validación y test, <code>greedy=True</code>: nada de exploración al evaluar.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 8</summary><div><div class="pw"><pre><code>def train_dqn(cfg, episodes, seed=0):
+    set_seed(seed)
+    env = BTCTradingEnv(Xtr, Ptr, episode_len=365)
+    params = {k: v for k, v in cfg.items() if k != "name"}
+    agent = DQNAgent(env.observation_space.shape[0], env.action_space.n, **params)
+    hist = []
+    for ep in range(episodes):
+        s, _ = env.reset(seed=seed + ep); done, R, losses = False, 0.0, []
+        while not done:
+            a = agent.act(s)
+            s2, r, term, trunc, info = env.step(a); done = term or trunc
+            agent.buffer.push(s, a, r, s2, float(term))
+            l = agent.learn()
+            if l is not None: losses.append(l)
+            s, R = s2, R + r
+        agent.decay_eps()
+        hist.append({"episode": ep, "reward": R, "loss": np.mean(losses) if losses else np.nan,
+                     "epsilon": agent.eps, "trades": info["trades"]})
+    return agent, pd.DataFrame(hist)
+
+agent, hist = train_dqn({"name": "A", "lr": 1e-3, "gamma": 0.99}, episodes=120)
+hist.set_index("episode")[["reward", "loss", "epsilon"]].plot(subplots=True, figsize=(10, 7))</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Curva de ε por episodio</h3>
+<div class="fig" style="min-height:230px"><svg id="efig" role="img" aria-label="Evolución de epsilon por episodio"></svg></div>
+<label for="eD">Decaimiento por episodio: <b id="eDv" class="num"></b></label><input type="range" id="eD" min="0.9" max="0.999" step="0.001" value="0.97">
+<label for="eM">ε mínimo: <b id="eMv" class="num"></b></label><input type="range" id="eM" min="0.01" max="0.2" step="0.01" value="0.05">
+<label for="eE">Episodios: <b id="eEv" class="num"></b></label><input type="range" id="eE" min="20" max="400" step="10" value="120">
+<p class="msg" id="eO"></p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-9"><div class="wrap two">
+<div>
+<span class="tag">Paso 9</span>
+<h2>Tres configuraciones, un criterio fijado antes de mirar resultados</h2>
+<p>Entrena cada configuración solo con train, evalúa en validación con política greedy y elige con un criterio escrito de antemano. Test sigue cerrado.</p>
+<ul class="tips">
+<li>Cambia pocas cosas por configuración y con sentido: <code>lr</code>, <code>γ</code>, tamaño oculto, frecuencia de sincronización C. Así podrás explicar qué efecto tuvo cada una.</li>
+<li>Criterio razonable: retorno en validación, o mejor uno ajustado a riesgo (Sharpe, retorno/drawdown). Elige uno y justifícalo.</li>
+<li>DQN es muy sensible a la semilla. Si tienes tiempo de cómputo, 3 semillas por configuración y media ± desviación. Si no, dilo como limitación.</li>
+<li>Apunta también el número de operaciones en validación: una configuración que gana operando 150 veces es frágil ante costes.</li>
+<li>Coste de cómputo de referencia: unos 2–3 minutos por configuración con 120 episodios de 365 días en la CPU de Colab.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 9</summary><div><div class="pw"><pre><code>CONFIGS = [
+    {"name": "A", "lr": 1e-3, "gamma": 0.99, "hidden": 64,  "target_sync": 500},
+    {"name": "B", "lr": 5e-4, "gamma": 0.95, "hidden": 128, "target_sync": 1000},
+    {"name": "C", "lr": 1e-4, "gamma": 0.90, "hidden": 32,  "target_sync": 250},
+]
+rows, agents, hists = [], {}, {}
+for cfg in CONFIGS:
+    agent, hist = train_dqn(cfg, episodes=120)
+    v, _, tr = run_policy(Xva, Pva, lambda s: agent.act(s, greedy=True))   # VALIDACIÓN
+    rows.append({**cfg, **metrics(v, tr, "DQN-" + cfg["name"])})
+    agents[cfg["name"]], hists[cfg["name"]] = agent, hist
+
+res = pd.DataFrame(rows)
+best = res.sort_values("cum_return_%", ascending=False).iloc[0]["name"]   # criterio fijado antes
+res</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Plantilla de la tabla que pide la entrega</h3>
+<div class="tw"><table>
+<thead><tr><th>Config</th><th class="n">lr</th><th class="n">γ</th><th class="n">Oculta</th><th class="n">C</th><th class="n">Retorno val</th><th class="n">Ops val</th><th class="n">Max DD val</th></tr></thead>
+<tbody><tr><td>A</td><td class="n">1e-3</td><td class="n">0,99</td><td class="n">64</td><td class="n">500</td><td class="n mut">…</td><td class="n mut">…</td><td class="n mut">…</td></tr>
+<tr><td>B</td><td class="n">5e-4</td><td class="n">0,95</td><td class="n">128</td><td class="n">1000</td><td class="n mut">…</td><td class="n mut">…</td><td class="n mut">…</td></tr>
+<tr><td>C</td><td class="n">1e-4</td><td class="n">0,90</td><td class="n">32</td><td class="n">250</td><td class="n mut">…</td><td class="n mut">…</td><td class="n mut">…</td></tr></tbody>
+</table></div>
+<p class="msg">Valores de ejemplo de hiperparámetros; las métricas las rellenas tú. Añade una fila de buy-and-hold en validación como referencia.</p>
+<h3>Qué mueve cada perilla</h3>
+<ul>
+<li><b>γ alto</b> (0,99): horizonte largo, tiende a quedarse dentro del mercado. <b>γ bajo</b> (0,9): miope, opera más.</li>
+<li><b>C grande</b>: objetivo más estable, aprende más lento. <b>C pequeño</b>: rápido pero puede oscilar.</li>
+<li><b>lr alto</b>: aprende rápido y diverge más fácil. Mira la curva de pérdida.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band step" id="paso-10"><div class="wrap two">
+<div>
+<span class="tag">Paso 10</span>
+<h2>Test una sola vez, con el mismo capital y los mismos costes para todos</h2>
+<p>Congela la mejor configuración y evalúa en 2024–2025 contra una política aleatoria y buy-and-hold, todas con 10.000 $ iniciales y el mismo coste. Tabla final: valor de cartera, retorno acumulado, número de operaciones y drawdown máximo.</p>
+<ul class="tips">
+<li>Usa la <b>misma</b> función de simulación para las tres políticas: el entorno con <code>episode_len=None</code>. Si cada una se calcula distinto, la comparación no vale.</li>
+<li>La política aleatoria es ruido: promedia muchas semillas (20–100) y da media y desviación.</li>
+<li>Drawdown máximo = <code>min(V / max_acumulado(V) − 1)</code>. Es la peor caída desde un pico.</li>
+<li>Grafica las tres curvas de valor y marca compras y ventas del DQN sobre el precio.</li>
+<li>Prueba en el panel la regla de media móvil con coste 0 y con 1 %: así se ve por qué el coste es obligatorio.</li>
+</ul>
+<details class="sp"><summary>Spoiler: solución del paso 10</summary><div><div class="pw"><pre><code>def run_policy(X, prices, policy, fee=0.001):
+    env = BTCTradingEnv(X, prices, fee=fee)
+    s, _ = env.reset(); done = False
+    values, actions = [env.cash0], []
+    while not done:
+        a = policy(s)
+        s, r, term, trunc, info = env.step(a); done = term or trunc
+        values.append(info["value"]); actions.append(a)
+    return np.array(values), actions, info["trades"]
+
+def metrics(values, trades, name):
+    dd = (values / np.maximum.accumulate(values) - 1).min()
+    return {"policy": name, "final_value": values[-1],
+            "cum_return_%": 100 * (values[-1] / values[0] - 1),
+            "trades": trades, "max_drawdown_%": 100 * dd}
+
+buy_hold = lambda s: BTCTradingEnv.BUY
+def make_random(seed):
+    rng = np.random.default_rng(seed)
+    return lambda s: int(rng.integers(3))
+
+agent = agents[best]                       # congelado
+v_dqn, a_dqn, tr = run_policy(Xte, Pte, lambda s: agent.act(s, greedy=True))
+rows = [metrics(v_dqn, tr, f"DQN-{best}")]
+v_bh, _, tr = run_policy(Xte, Pte, buy_hold); rows.append(metrics(v_bh, tr, "buy&amp;hold"))
+rnd = pd.DataFrame([metrics(*run_policy(Xte, Pte, make_random(k))[::2], "random") for k in range(50)])
+rows.append({"policy": "random (media 50)", **rnd.drop(columns="policy").mean().to_dict()})
+pd.DataFrame(rows).round(2)</code></pre></div></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Backtest en test real (ene-2024 a oct-2025)</h3>
+<div class="fig" style="min-height:250px"><svg id="bfig" role="img" aria-label="Valor de la cartera de cada política en el periodo de test"></svg></div>
+<label for="bF">Coste por operación: <b id="bFv" class="num"></b></label>
+<input type="range" id="bF" min="0" max="1" step="0.05" value="0.1">
+<div class="row"><button id="bS">Otra semilla aleatoria</button></div>
+<div class="tw"><table id="bT"></table></div>
+<p class="msg">La regla de media móvil (comprar si el cierre supera la media de 50 días) es un ejemplo para ver el efecto del coste, no tu DQN. Tu agente entra en esta tabla con la misma simulación.</p>
+</div>
+</div></section>
+
+<section class="band step" id="paso-11"><div class="wrap two">
+<div>
+<span class="tag">Paso 11</span>
+<h2>El análisis crítico vale más que el retorno</h2>
+<p>Discute retorno acumulado, número de operaciones, drawdown, estabilidad, sobreajuste y no estacionariedad, y explica por qué el rendimiento histórico no garantiza resultados futuros.</p>
+<ul class="tips">
+<li><b>No estacionariedad</b>: mira las barras. Train mezcla un −73 % y un +300 %; test es otro régimen. Lo aprendido en uno puede no transferirse.</li>
+<li><b>Sobreajuste</b>: compara train, validación y test. Si cae en cada salto, dilo con números.</li>
+<li><b>Estabilidad</b>: varianza entre semillas y entre configuraciones; forma de la curva de recompensa.</li>
+<li><b>Costes</b>: recalcula tu DQN con 0 %, 0,1 % y 0,5 % en test. Si operar mucho se come el retorno, es un hallazgo.</li>
+<li>Un solo periodo de test es una sola muestra: no hay intervalo de confianza. Menciona walk-forward como mejora.</li>
+</ul>
+<details class="sp"><summary>Spoiler: guion del análisis</summary><div>
+<ol>
+<li><b>Resultado</b>: DQN frente a buy-and-hold y aleatoria en las cuatro métricas. Si pierde contra buy-and-hold, explícalo: 2024–2025 fue alcista y estar dentro todo el tiempo es muy difícil de batir.</li>
+<li><b>Operaciones</b>: un DQN suele sobreoperar (más de 100 operaciones en 670 días). Cada una cuesta 0,1 %: 200 operaciones se llevan casi un 18 % del capital (0,999<sup>200</sup> ≈ 0,82).</li>
+<li><b>Drawdown</b>: ¿reduce el agente la peor caída aunque gane menos? Puede ser su único mérito, y es legítimo.</li>
+<li><b>Sobreajuste</b>: brecha train → validación → test. Con 1.826 días y ruido alto, la red memoriza patrones que no se repiten.</li>
+<li><b>No estacionariedad</b>: la volatilidad media de 2023–2025 queda muy por debajo de la de train (lo viste en el paso 4). El agente ve estados raros para él.</li>
+<li><b>Por qué el pasado no garantiza el futuro</b>: regímenes cambiantes, una sola trayectoria de test, sesgo de selección de hiperparámetros, sin deslizamiento ni liquidez modelados.</li>
+<li><b>Mejoras</b>: walk-forward, varias semillas, Double/Dueling DQN, recompensa ajustada a riesgo, penalizar operar, más variables (tendencia de largo plazo), coste aleatorio.</li>
+</ol></div></details>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Retorno de BTC por año: el mismo activo, mercados distintos</h3>
+<div class="bars" id="yB"></div>
+<p class="msg">2025 llega hasta el 31 de octubre. Calculado con los cierres del dataset.</p>
+</div>
+</div></section>
+
+<section class="band step" id="entrega"><div class="wrap two">
+<div>
+<span class="tag">Entrega</span>
+<h2>Lista de lo que hay que entregar</h2>
+<ul class="check" id="chk">
+<li><label><input type="checkbox">Notebook .ipynb: carga y validación, variables, entorno, entrenamiento, validación, test y gráficas</label></li>
+<li><label><input type="checkbox">Informe PDF de 5 a 7 páginas (sin portada ni referencias)</label></li>
+<li><label><input type="checkbox">Tabla de configuraciones ensayadas y criterio de selección</label></li>
+<li><label><input type="checkbox">Esquema de arquitectura DQN: red principal, red objetivo y replay buffer</label></li>
+<li><label><input type="checkbox">Tabla final: valor de cartera, retorno acumulado, operaciones y drawdown máximo</label></li>
+<li><label><input type="checkbox">Comparación explícita con aleatoria y buy-and-hold</label></li>
+<li><label><input type="checkbox">Sección de limitaciones, riesgos metodológicos y mejoras</label></li>
+</ul>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Reparto orientativo del informe</h3>
+<div class="tw"><table>
+<thead><tr><th>Sección</th><th class="n">Páginas</th></tr></thead>
+<tbody>
+<tr><td>Introducción y objetivo académico</td><td class="n">0,5</td></tr>
+<tr><td>Datos: validación y problemas del CSV</td><td class="n">0,5</td></tr>
+<tr><td>Variables, split, escalado y cómo se evita la fuga</td><td class="n">1</td></tr>
+<tr><td>Entorno: estado, acciones, recompensa y costes</td><td class="n">1</td></tr>
+<tr><td>DQN: esquema, hiperparámetros, exploración y curvas</td><td class="n">1</td></tr>
+<tr><td>Resultados en test y comparación</td><td class="n">1</td></tr>
+<tr><td>Discusión, limitaciones y mejoras</td><td class="n">1–1,5</td></tr>
+</tbody></table></div>
+<p class="msg">Referencias: Mnih et al. (2015), Moody y Saffell (2001), Sutton y Barto (2018).</p>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">Guía de estudio. Datos: BTC-USD diario de Yahoo Finance publicado en Zenodo, 2018 a oct-2025. Ejercicio académico, no es recomendación de inversión.</div></footer>
+
+<script>const START='2018-01-01';const C=[13657,14982,15201,15599,17430,17527,16478,15170,14595,14973,13406,13981,14360,13772,13820,11490,11189,11475,11607,12899,11600,10931,10868,11359,11259,11171,11441,11786,11296,10106,10221,9171,8831,9175,8277,6955,7754,7621,8266,8737,8622,8130,8927,8598,9495,10166,10234,11113,10552,11225,11404,10690,10005,10301,9813,9665,10367,10726,10398,10951,11086,11490,11513,11573,10780,9966,9395,9338,8866,9579,9205,9195,8270,8301,8338,7917,8224,8631,8913,8929,8728,8880,8668,8496,8209,7833,7954,7166,6891,6974,6844,7084,7456,6854,6811,6636,6911,7024,6771,6835,6968,7889,7896,7986,8329,8059,7902,8163,8294,8846,8896,8802,8931,9698,8846,9282,8987,9348,9419,9241,9119,9236,9744,9701,9858,9655,9373,9235,9325,9044,8441,8505,8724,8717,8510,8369,8094,8251,8247,8513,8419,8042,7558,7587,7480,7356,7368,7136,7473,7407,7494,7541,7643,7720,7514,7634,7654,7678,7625,7532,6786,6907,6582,6350,6675,6457,6550,6499,6735,6770,6777,6730,6084,6162,6173,6249,6094,6157,5903,6218,6404,6386,6614,6530,6598,6639,6674,6857,6774,6742,6330,6395,6229,6238,6276,6360,6742,7321,7371,7467,7354,7419,7418,7711,8424,8181,7952,8165,8192,8218,8180,7780,7625,7567,7434,7033,7068,6952,6753,6306,6568,6185,6296,6323,6298,6200,6309,6335,6581,6424,6506,6309,6489,6377,6535,6720,6763,6707,6885,7096,7047,6978,7038,7193,7273,7260,7362,6793,6529,6467,6226,6301,6330,6321,6352,6517,6513,6543,6517,6281,6371,6399,6520,6735,6722,6711,6595,6446,6495,6677,6644,6602,6626,6590,6556,6503,6577,6622,6588,6603,6652,6643,6586,6256,6275,6286,6291,6597,6596,6544,6477,6465,6489,6482,6487,6476,6496,6476,6475,6480,6486,6333,6334,6318,6378,6388,6361,6376,6420,6461,6530,6454,6386,6409,6411,6371,6359,5738,5648,5576,5554,5624,4871,4452,4602,4366,4347,3881,4010,3779,3821,4257,4279,4017,4215,4140,3894,3957,3754,3521,3420,3476,3614,3503,3425,3487,3314,3242,3237,3253,3546,3696,3746,4134,3897,4014,3999,4079,3815,3857,3655,3924,3820,3866,3743,3844,3943,3837,3858,3845,4077,4025,4031,4035,3679,3687,3661,3553,3706,3631,3655,3679,3658,3729,3601,3576,3605,3585,3601,3600,3602,3584,3470,3448,3486,3458,3488,3521,3464,3459,3466,3414,3399,3667,3671,3690,3648,3654,3632,3617,3621,3630,3674,3916,3947,4000,3954,4006,4143,3810,3883,3854,3851,3855,3860,3864,3847,3762,3896,3904,3911,3901,3963,3952,3905,3909,3907,3924,3961,4049,4025,4033,4071,4087,4029,4024,4036,4022,3963,3985,4087,4069,4098,4107,4105,4158,4880,4973,4923,5037,5060,5199,5290,5205,5325,5064,5090,5097,5168,5067,5236,5252,5298,5304,5338,5315,5399,5572,5465,5211,5279,5268,5285,5247,5351,5403,5505,5768,5831,5796,5747,5830,5982,6175,6379,7205,6972,7815,7994,8205,7885,7344,7271,8198,7978,7963,7680,7882,7987,8053,8673,8806,8720,8659,8319,8574,8564,8743,8209,7708,7824,7822,8044,7954,7688,8000,7928,8146,8231,8694,8838,8994,9320,9082,9274,9527,10145,10702,10855,11011,11791,13016,11183,12407,11959,10817,10583,10802,11961,11215,10978,11209,11451,12286,12574,12157,11359,11816,11392,10256,10895,9478,9694,10666,10531,10767,10599,10343,9901,9812,9912,9870,9478,9553,9519,9607,10086,10400,10518,10822,10970,11806,11478,11942,11966,11863,11354,11524,11383,10896,10052,10312,10374,10232,10346,10916,10763,10138,10131,10408,10160,10139,10371,10186,9754,9510,9598,9631,9758,10347,10624,10594,10576,10353,10517,10441,10335,10116,10178,10410,10361,10358,10348,10277,10241,10198,10266,10182,10020,10070,9729,8621,8487,8119,8252,8246,8104,8294,8343,8393,8260,8206,8152,7988,8246,8229,8596,8586,8322,8337,8321,8375,8205,8048,8104,7973,7989,8222,8244,8078,7515,7493,8661,9245,9552,9256,9428,9206,9200,9261,9325,9235,9413,9343,9361,9268,8805,8814,9056,8758,8816,8808,8708,8492,8551,8578,8309,8206,8027,7643,7297,7398,7048,7146,7218,7532,7463,7761,7570,7424,7322,7320,7252,7448,7547,7556,7564,7401,7278,7217,7243,7270,7125,7152,6932,6641,7277,7203,7219,7191,7512,7356,7323,7275,7239,7290,7318,7423,7293,7194,7200,6985,7345,7411,7411,7769,8164,8080,7879,8167,8038,8192,8144,8828,8807,8724,8929,8943,8706,8658,8746,8681,8407,8445,8368,8597,8910,9359,9317,9509,9351,9393,9344,9294,9181,9613,9730,9796,9865,10117,9857,10208,10326,10214,10312,9889,9934,9690,10142,9633,9608,9686,9663,9925,9650,9342,8821,8784,8672,8600,8562,8870,8788,8755,9079,9123,8910,8108,7924,7910,7911,4971,5564,5200,5392,5014,5226,5238,6191,6199,6185,5830,6416,6735,6681,6716,6470,6242,5922,6430,6439,6607,6794,6733,6868,6791,7272,7176,7334,7302,6865,6859,6971,6845,6842,6642,7117,7096,7258,7189,6882,6880,7117,7430,7551,7570,7680,7796,7807,8801,8659,8865,8989,8897,8913,9003,9269,9952,9843,9594,8756,8602,8804,9270,9734,9328,9377,9671,9727,9729,9523,9082,9183,9209,8790,8907,8835,9181,9526,9439,9700,9461,10167,9530,9657,9801,9666,9654,9759,9771,9796,9870,9322,9481,9475,9387,9451,9538,9480,9412,9288,9332,9304,9649,9630,9314,9265,9163,9045,9144,9191,9138,9228,9123,9087,9132,9074,9375,9252,9428,9278,9279,9240,9276,9244,9243,9193,9132,9151,9159,9186,9164,9375,9525,9581,9537,9677,9905,10991,10913,11100,11111,11323,11760,11054,11246,11206,11747,11780,11601,11754,11676,11878,11411,11585,11784,11769,11866,11893,12254,11991,11758,11878,11592,11682,11665,11775,11366,11488,11323,11542,11507,11712,11681,11970,11414,10245,10512,10170,10280,10370,10132,10242,10363,10401,10442,10324,10681,10797,10975,10949,10945,11094,10938,10462,10538,10246,10760,10693,10751,10775,10710,10845,10784,10619,10576,10549,10670,10793,10604,10669,10916,11064,11296,11384,11555,11426,11430,11495,11322,11358,11483,11742,11916,12824,12966,12932,13108,13031,13075,13654,13271,13438,13547,13781,13737,13550,13950,14134,15580,15566,14834,15480,15332,15291,15701,16276,16318,16068,15956,16716,17645,17804,17817,18621,18642,18370,18364,19107,18732,17151,17108,17717,18177,19626,18803,19201,19445,18700,19154,19345,19192,18321,18554,18265,18059,18804,19142,19247,19417,21311,22805,23138,23870,23477,22803,23783,23241,23736,24665,26437,26272,27085,27362,28841,29002,29374,32127,32782,31972,33992,36824,39371,40798,40255,38356,35567,33923,37316,39187,36825,36178,35791,36630,36070,35548,30826,33006,32068,32289,32366,32570,30433,33466,34316,34270,33114,33537,35510,37472,36926,38144,39266,38903,46196,46481,44918,47909,47505,47106,48717,47945,49200,52149,51680,55888,56100,57540,54207,48824,49705,47094,46340,46188,45138,49631,48379,50538,48561,48927,48912,51207,52247,54824,56009,57805,57332,61243,59302,55907,56805,58871,57859,58347,58314,57523,54529,54739,52774,51704,55137,55974,55951,57750,58918,58919,59096,59384,57604,58759,59058,58192,56049,58324,58245,59793,60205,59893,63503,63110,63314,61573,60684,56216,55724,56473,53906,51762,51094,50051,49004,54022,55033,54825,53555,57750,57828,56631,57200,53334,57424,56397,57356,58804,58232,55860,56705,49151,49716,49881,46760,46456,43538,42909,37002,40783,37305,37537,34771,38706,38402,39294,38437,35698,34616,35678,37333,36685,37575,39209,36894,35552,35862,33561,33473,37345,36703,37334,35553,39098,40218,40406,38347,38054,35787,35616,35698,31677,32506,33723,34662,31638,32186,34650,34434,35868,35041,33572,33897,34669,35288,33746,34235,33855,32877,33798,33521,34240,33156,32702,32822,31781,31422,31533,31797,30818,29807,32111,32313,33582,34292,35350,37338,39407,39996,40008,42236,41626,39975,39202,38153,39748,40870,42816,44556,43798,46365,45585,45594,44428,47793,47097,47047,46004,44695,44801,46718,49339,48905,49322,49546,47706,48961,46942,49059,48902,48830,47055,47167,48847,49328,50025,49945,51753,52634,46811,46091,46391,44884,45201,46063,44963,47092,48176,47783,47268,48278,47260,42844,40694,43575,44895,42840,42717,43209,42236,41035,41564,43791,48117,47711,48200,49113,51515,55361,53806,53968,54968,54772,57485,56041,57401,57322,61594,60892,61554,62026,64262,65993,62210,60692,61394,60931,63040,60364,58482,60622,62228,61889,61319,61004,63226,62970,61452,61126,61527,63327,67567,66972,64995,64950,64156,64470,65467,63558,60161,60368,56942,58120,59697,58730,56289,57569,56280,57275,53570,54815,57248,57807,57005,57230,56478,53598,49201,49369,50583,50700,50505,47672,47243,49363,50098,46737,46613,48897,47665,46202,46849,46707,46880,48937,48629,50785,50822,50430,50810,50640,47589,46445,47178,46306,47687,47345,46458,45898,43569,43161,41558,41734,41912,41821,42736,43949,42592,43100,43177,43114,42251,42376,41744,40680,36457,35030,36277,36654,36954,36852,37138,37784,38138,37918,38483,38743,36953,37155,41501,41441,42412,43840,44118,44339,43565,42408,42244,42198,42587,44575,43962,40538,40031,40122,38431,37075,38286,37297,38333,39214,39105,37710,43193,44355,43924,42452,39138,39401,38420,38062,38737,41983,39437,38795,38904,37850,39667,39339,41144,40951,41801,42191,41248,41078,42359,42893,43961,44349,44501,46820,47128,47466,47063,45539,46282,45869,46454,46623,45556,43207,43504,42288,42782,42208,39522,40127,41167,39936,40553,40424,39717,40826,41503,41374,40527,39740,39487,39469,40458,38117,39241,39774,38610,37715,38469,38529,37750,39698,36575,36041,35502,34059,30297,31023,28936,29048,29283,30101,31305,29863,30426,28720,30314,29201,29432,30324,29099,29656,29562,29267,28628,28815,29446,31726,31792,29799,30467,29704,29833,29907,31371,31155,30214,30112,29084,28361,26763,22487,22207,22573,20382,20471,19018,20553,20600,20711,19987,21086,21232,21502,21027,20735,20281,20104,19785,19269,19242,19297,20231,20190,20548,21638,21731,21592,20860,19971,19324,20212,20570,20836,21190,20779,22486,23389,23232,23165,22715,22465,22609,21362,21240,22931,23844,23805,23656,23337,23314,22978,22847,22631,23289,22961,23176,23809,23164,23948,23958,24403,24424,24319,24137,23883,23336,23213,20878,21166,21534,21399,21528,21395,21601,20260,20042,19617,20298,19797,20050,20127,19970,19832,19987,19812,18838,19290,19330,21381,21681,21769,22370,20297,20241,19701,19773,20128,19420,19544,18891,18547,19414,19298,18937,18802,19223,19111,19427,19573,19432,19312,19044,19624,20337,20161,19955,19547,19417,19446,19141,19051,19157,19383,19186,19068,19268,19551,19334,19140,19054,19172,19208,19567,19346,20096,20770,20286,20595,20818,20636,20496,20485,20160,20210,21147,21283,20926,20603,18541,15881,17587,17034,16799,16353,16618,16885,16669,16688,16698,16712,16292,15787,16190,16611,16604,16522,16464,16445,16217,16445,17169,16967,17089,16908,17130,16975,17090,16848,17233,17133,17129,17104,17206,17781,17816,17365,16647,16795,16758,16440,16906,16818,16830,16797,16848,16842,16920,16717,16553,16642,16603,16548,16625,16688,16680,16863,16837,16952,16955,17091,17197,17446,17935,18870,19910,20976,20881,21170,21162,20689,21087,22677,22778,22720,22934,22636,23118,23033,23079,23031,23775,22840,23139,23724,23472,23449,23332,22956,22760,23264,22939,21819,21651,21871,21788,21808,22221,24308,23623,24566,24641,24328,24829,24436,24189,23947,23198,23175,23561,23523,23147,23647,23475,22363,22353,22436,22430,22220,21718,20363,20187,20632,22164,24198,24746,24376,25053,27424,26966,28039,27767,28176,27307,28334,27493,27495,27994,27140,27268,28348,28034,28478,28411,28199,27790,28168,28178,28044,27926,27948,28333,29653,30235,30139,30399,30486,30318,30315,29445,30398,28823,28246,27277,27818,27591,27525,28308,28423,29474,29340,29248,29269,28092,28681,29006,28848,29534,28905,28455,27694,27659,27622,27001,26805,26784,26931,27193,27037,27399,26832,26890,27130,26754,26851,27226,26335,26476,26719,26868,28086,27746,27702,27220,26820,27250,27075,27119,25760,27239,26346,26508,26480,25851,25940,25902,25919,25125,25576,26327,26511,26336,26851,28327,30027,29912,30695,30549,30480,30271,30688,30086,30445,30477,30590,30621,31156,30778,30514,29909,30342,30293,30171,30414,30621,30392,31476,30334,30296,30249,30146,29857,29914,29792,29909,29772,30085,29177,29227,29355,29211,29319,29357,29275,29230,29676,29152,29179,29074,29042,29042,29181,29765,29561,29430,29398,29416,29283,29408,29170,28702,26665,26050,26096,26190,26124,26032,26432,26162,26048,26008,26090,26106,27727,27297,25931,25801,25869,25970,25812,25780,25753,26240,25906,25896,25832,25163,25833,26228,26540,26609,26568,26534,26754,27211,27132,26568,26580,26579,26257,26298,26217,26353,27022,26912,26968,27984,27531,27430,27799,27416,27947,27969,27935,27584,27391,26873,26757,26862,26862,27160,28519,28416,28328,28720,29683,29918,29994,33086,33902,34503,34157,33910,34090,34538,34502,34668,35437,34938,34732,35082,35049,35037,35444,35655,36693,37314,37138,37055,36502,35538,37881,36155,36597,36586,37387,37477,35814,37432,37290,37720,37797,37479,37254,37831,37858,37713,38689,39476,39978,41980,44081,43746,43293,44167,43726,43780,41244,41450,42891,43024,41930,42240,41365,42624,42271,43652,43869,43998,43740,43016,43613,42520,43443,42628,42099,42157,42265,44167,44958,42848,44180,44163,43989,43943,46970,46140,46628,46369,42853,42842,41796,42512,43155,42743,41262,41618,41666,41546,39507,39846,40077,39934,41817,42120,42036,43288,42953,42583,43076,43186,42992,42584,42659,43085,44318,45302,47147,47771,48294,49958,49742,51827,51939,52160,51663,52123,51779,52285,51839,51305,50732,51571,51733,54522,57085,62505,61198,62441,62030,63167,68330,63801,66107,66925,68300,68499,69020,72124,71481,73084,71397,69404,65315,68391,67549,61913,67914,65491,63779,64062,67234,69959,69988,69455,70745,69893,69645,71334,69702,65447,65981,68509,67838,68896,69363,71631,69139,70588,70061,67196,63821,65739,63426,63812,61277,63513,63844,64994,64927,66838,66407,64277,64482,63755,63419,63113,63841,60637,58254,59123,62890,63891,64031,63162,62335,61188,63050,60793,60794,61448,62901,61553,66267,65232,67052,66941,66278,71448,70137,69122,67930,68526,69266,68518,69395,68296,67578,68365,67491,67707,67752,68805,70568,71083,70757,69343,69306,69648,69512,67332,68241,66756,66011,66191,66639,66490,65141,64960,64829,64096,64253,63181,60277,61805,60811,61605,60320,60887,62678,62852,62029,60174,56978,56662,58304,55849,56705,58009,57742,57345,57899,59232,60788,64870,65097,64119,63974,66710,67164,68155,67585,65928,65372,65777,67912,67813,68256,66820,66201,64619,65358,61415,60680,58117,53991,56034,55027,61710,60880,60946,58719,59355,60610,58737,57560,58894,59479,58484,59493,59013,61175,60382,64094,64179,64334,62881,59504,59028,59388,59119,58970,57325,59112,57431,57972,56160,53949,54140,54842,57020,57649,57343,58127,60571,60005,59183,58193,60309,61650,62940,63193,63395,63649,63330,64302,63143,65181,65791,65888,65635,63330,60837,60633,60759,62067,62090,62819,62237,62132,60582,60274,62445,63193,62851,66046,67041,67613,67400,68419,68363,69002,67368,67361,66432,68161,66642,67015,67929,69908,72720,72340,70215,69482,69289,68741,67812,69360,75639,75905,76545,76779,80474,88701,87956,90584,87250,91066,90558,89846,90543,92344,94339,98505,98998,97777,98014,93102,91985,95963,95652,97462,96449,97280,95865,96002,98769,96594,99921,99923,101236,97433,96675,101173,100043,101459,101373,104299,106030,106141,100042,97491,97756,97225,95105,94686,98676,99299,95796,94165,95164,93530,92643,93429,94420,96887,98107,98236,98315,102078,96923,95044,92484,94701,94567,94488,94517,96534,100504,99757,104462,104408,101090,102017,106146,103653,103960,104819,104715,102682,102088,101332,103703,104735,102405,100656,97689,101405,97872,96615,96593,96529,96482,96500,97438,95747,97886,96624,97509,97580,96175,95773,95540,96636,98334,96126,96578,96274,91418,88736,84347,84704,84373,86032,94248,86066,87222,90624,89962,86743,86155,80601,78532,82862,83722,81067,83969,84343,82580,84076,82718,86854,84167,84043,83832,86054,87499,87472,86901,87177,84353,82598,82335,82549,85169,82486,83103,83844,83505,78214,79235,76272,82574,79626,83405,85287,83685,84542,83669,84034,84896,84451,85063,85174,87519,93442,93699,93944,94720,94647,93755,94979,94285,94207,96492,96910,95892,94316,94748,96802,97032,103241,102971,104696,104106,102813,104170,103539,103745,103489,103191,106446,105606,106791,109678,111673,107288,107791,109035,109440,108995,107802,105642,103999,104638,105652,105882,105432,104732,101576,104390,105616,105794,110294,110257,108687,105929,106091,105472,105552,106797,104601,104883,104684,103310,102257,100987,105578,106046,107361,106960,107088,107328,108386,107135,105698,108859,109648,108034,108231,109232,108300,108950,111327,115987,117517,117435,119116,119850,117777,118739,119290,118003,117940,117301,117440,119995,118755,118368,117636,117947,119448,117924,117922,117831,115758,113320,112527,114218,115072,114141,115028,117497,116689,116500,119307,118731,120173,123344,118360,117398,117491,117453,116252,112831,114275,112419,116874,115374,113458,110124,111803,111222,112545,108411,108808,108237,109251,111201,111723,110724,110651,110225,111168,112071,111531,113955,115508,116102,115951,115408,115445,116843,116469,117137,115689,115722,115306,112749,112014,113329,109049,109713,109682,112123,114400,114056,118649,120681,122267,122425,123513,124753,121451,123355,121706,113214,110808,115170,115271,113119,110783,108186,106468,107198,108667,110589,108477,107689,110070,111034,111642,114472,114119,112956,110055,108306,109556];const V=[10291,16847,16872,21783,23841,18315,15866,18414,16660,18501,16534,12066,12764,11084,12751,18854,18831,15020,10740,11802,9935,10537,9661,9941,8873,9746,7583,8350,7107,8638,8041,9959,12727,7264,7074,9285,14000,9169,9347,6785,7781,6122,6256,5697,7910,9063,7296,8661,8744,7652,9927,9405,8040,7740,6918,5707,7288,6966,6936,7317,7621,6691,6084,6469,6832,8798,7186,8704,5386,6296,6457,5991,6438,6834,5289,4426,6639,6729,6362,6043,5530,5954,5665,4570,5921,5378,4935,6361,6290,4553,4532,4333,5500,4936,5639,3767,3977,3652,4894,4273,4642,8906,7764,5191,5244,5631,6901,6530,7063,8438,7549,6630,6925,10679,11083,8971,7566,7805,8853,8674,7713,7558,10207,8218,7652,7222,7394,7416,7227,6907,8489,6821,5866,7364,6706,6760,5863,5764,4712,5191,5155,5137,6491,6049,4868,4052,4057,5041,5663,4923,5127,4921,4939,4852,4993,4962,4692,4486,4228,3845,5805,4745,4654,5052,5139,3955,3194,3104,4039,4057,3889,3529,5080,3431,4567,5501,3280,3296,3468,3966,4544,4788,4397,4672,4177,4999,4314,3961,3386,3718,4052,3645,3770,3805,2924,3285,4726,5962,6103,5112,4937,3727,3695,5132,7278,5845,4899,5196,3989,4107,5551,5288,4798,4214,4627,4268,3679,3926,4683,5064,4267,4529,4048,5665,4084,5302,4895,4328,4993,3985,3311,3665,3377,4668,3426,4098,3313,3296,4019,4660,4146,4463,4496,4116,4330,4088,4274,5800,5523,4265,3835,3672,3714,3850,4064,4211,4076,3216,3274,3911,4180,4431,4348,6532,4510,4198,4177,4726,4437,4607,5014,4364,4002,4001,3979,3887,3838,3672,3260,3307,3979,3581,3788,5182,3784,3064,3085,7371,4075,4088,3924,3579,3379,3254,3673,3716,3425,3231,3306,3393,3445,4200,3781,4191,3789,4235,3659,4390,4175,4700,4941,4665,4347,3705,3939,4296,4504,7399,7032,5279,4303,4160,7040,8428,6120,4569,4871,4680,6826,6477,5999,7280,6503,6048,5375,5263,5090,5028,5302,5878,6836,5305,4947,5021,4697,4139,4343,4373,3552,3744,5409,5911,6811,8927,7206,5606,6151,7241,6158,5327,5130,5632,4992,4771,4662,4324,5245,4530,4848,5138,5597,5229,5307,5116,6874,5539,4778,4681,5651,5537,5394,5464,5003,5956,5582,5004,5314,5434,5263,5266,5098,5571,6909,5897,5955,5831,5423,5072,5044,5333,5228,5482,5005,7736,6159,6282,6277,6480,6439,6271,6092,5935,7040,9908,9934,8693,7775,7827,8922,10794,9319,7931,8301,8400,7661,7579,7254,9029,10174,9175,9584,10639,10796,9713,10126,9810,9469,10481,9394,9856,8222,9647,9345,10176,10831,9253,9579,9145,10360,10708,10897,9354,10919,9733,9045,10158,21315,22900,18252,16837,16930,16655,17154,14722,15505,16556,13675,10823,10392,12290,11619,12438,13256,13780,13170,13732,14602,15867,17048,15330,16812,13111,12820,13735,13879,13680,14644,18721,17568,14809,15737,18026,15321,16785,19420,28868,27773,28678,32031,28344,33167,30067,21354,25902,23843,25127,24719,24457,25919,22257,26678,27950,24227,23473,29247,25365,22488,20266,22005,24610,21761,19475,19141,16523,16611,18689,17107,19034,18669,19831,18371,23349,15563,15848,15547,17847,20624,29995,20998,19272,24880,45106,39977,35088,29924,27256,29379,31016,30796,25920,23838,21092,19369,23483,28168,33628,28595,23535,21043,22486,25384,24151,24570,25187,20727,20207,17131,16334,17852,17399,15822,14496,16818,13739,13791,13830,16632,17165,17489,15353,16531,23876,23635,22195,19482,18340,18125,15774,13647,16682,19991,22899,20228,13778,13000,16038,15053,19473,17098,15627,15451,14154,18439,14763,17604,17046,13595,11455,11445,17248,19385,16743,14551,19537,15307,13671,17596,14907,15428,15324,14110,13469,12043,15160,15305,16169,19938,14734,13425,13200,15145,25003,21745,19258,16409,14141,13035,17115,15305,13126,13669,13139,12200,13161,18010,15592,19385,17619,19604,14533,13808,15151,15220,16072,14313,15652,13798,15504,15869,16803,21943,16269,28705,44496,32593,30948,28427,27707,26584,24325,21243,21132,26170,26199,23134,22700,24333,17579,20588,20266,20310,17546,19085,21797,16495,18669,21579,21084,20764,22514,34242,21009,30434,42685,21130,23991,19050,19710,17158,18721,17082,14797,21664,18816,18104,15454,15410,17872,18249,16350,18927,17126,17137,16881,20213,22364,31837,25905,22634,19313,23135,27832,22992,21560,22787,22777,21366,22445,22874,21168,18566,20802,28111,18444,19725,23276,28767,31673,24046,28715,25521,22903,22483,44842,40103,31314,36372,32338,34217,26422,24097,22600,25771,24398,19647,22178,28647,34399,30683,32379,29432,25923,30836,30934,29893,35222,37629,34523,35172,35808,39387,37648,43444,49356,43338,43865,43375,45998,47271,46992,44925,40931,35838,41185,45080,42515,50420,45470,44605,35792,35349,42858,42387,34747,39698,40827,36217,39973,46937,42214,38683,53980,74157,36155,33998,45368,38623,37879,51001,54443,42494,40100,46492,48222,44590,35320,34586,34885,28374,37102,32786,40346,47661,38977,33186,29510,46897,44243,37563,34815,43623,31222,35760,38619,34110,32288,46783,32513,32447,31311,37747,32590,33249,43501,34637,32942,33070,36162,33188,60201,66965,44068,40134,47102,45719,43148,49372,61113,51781,46566,63325,57120,42143,45558,56427,48159,36165,40084,41827,39254,36546,39326,29811,27728,32519,31288,29584,32741,34367,32897,32723,27773,35199,39137,25007,25922,23510,20438,25015,21486,23718,25707,30247,22611,17564,18992,26700,21566,20178,17770,19632,17131,15324,21104,17006,18962,18616,18341,17273,14561,16461,15736,15972,16339,13079,12291,12903,17889,13840,19702,18001,16860,13250,14452,17520,18085,15845,15714,13945,12253,12939,13756,18070,16532,18146,16553,16610,20508,35360,28767,24617,22857,23160,26076,27410,20272,21250,24411,23401,23132,17572,17490,26114,27040,25065,27522,24238,23355,20583,28228,26043,24503,20175,23762,20224,18482,20682,26302,22467,23240,19807,17486,19760,22286,27312,28037,31927,29965,44917,37071,33703,33431,24128,54406,45201,36750,36507,35454,32509,30770,38152,26342,22764,24700,28885,23622,23789,47144,39349,46853,53746,47762,46582,44171,40023,48661,44660,71252,47538,42624,37799,63315,22799,22878,19969,26164,24241,24103,24487,25635,19130,18283,23861,30916,43415,34730,28975,24542,24407,29461,33750,35867,56499,30581,30306,24454,30771,29870,35116,40856,39838,35025,26632,34149,25575,29772,34176,31599,27482,23654,31527,39007,49065,36985,36993,39650,41280,42741,51470,43710,61397,38886,32601,31134,47728,49634,37388,31930,33872,27242,25294,26896,31692,34420,25547,27920,21753,25450,22474,26742,44409,71379,40388,38488,37844,45853,44172,51146,41081,42068,48333,66480,49057,45266,51287,46755,40730,67865,78665,81163,67547,75289,84762,88108,61984,79981,123321,74773,69364,63616,67761,57706,52360,49512,57244,66835,75643,77207,48355,48644,59897,60255,62577,76517,117895,65142,52755,61400,63089,61167,68838,58598,71326,65501,101467,91810,87301,81389,76555,70250,71249,77070,77050,80821,52055,63495,68145,51898,92052,106102,63696,54507,350968,45911,53444,53891,47531,53221,52344,48626,34364,43137,48597,50912,57296,56772,55690,60670,43901,66419,59750,60258,55746,49064,50362,51943,56521,56435,70567,68000,56652,47267,47687,57626,54414,65521,61669,58728,59641,50750,60706,66058,75645,53054,46655,58238,46280,51829,69983,77452,60954,84293,66139,97469,65345,67849,54927,74799,86669,49014,46117,58284,49448,48001,46089,52396,42836,38177,51713,68565,69241,69523,68434,65383,65907,71777,61308,75215,96721,55737,59161,64048,74904,56187,126358,88282,82052,57377,78469,67360,56212,51347,43211,55200,45231,31646,39010,34639,33071,35461,41831,35959,28913,33684,49902,53973,43576,38700,37924,40669,43149,46420,39212,37097,36201,31207,36664,52809,58964,46317,33123,40231,38585,35512,33893,37901,34059,37839,38729,24384,24924,26722,26501,24796,29910,27436,22972,20109,24321,19121,21377,21301,23699,18895,18788,20435,23148,28203,19555,22552,21665,20857,51022,35097,38702,27167,33073,25803,26688,25595,26190,25373,35185,38226,40031,36303,38734,33546,34320,33724,31744,31211,30989,32777,33451,32194,37204,34707,40585,25371,34305,35361,32646,32667,34511,28568,25890,31847,34730,39139,39508,43206,37471,30323,38884,65210,49008,38673,39155,34500,27882,40970,38652,30484,31764,28728,28576,26968,43910,48701,38140,34244,42839,31605,30661,30980,30215,30602,31142,42851,30614,26638,33383,35874,49035,36808,34801,32491,39528,42637,41084,41684,36616,51780,34251,29032,38056,40471,40789,45908,38434,26883,27316,31065,34879,43657,45257,36857,32158,32241,36151,37747,36125,32616,30605,29095,24727,41126,42358,48731,35881,36085,30474,25122,30559,46844,39178,41388,38702,30624,26123,35036,37486,36636,34284,41811,30561,28117,32371,36709,36858,32380,39789,61386,37198,37707,33677,28480,29604,30966,25776,21939,32167,34639,36542,27268,32903,26098,25154,30962,27056,24448,28224,24368,19031,20964,24324,33430,30049,26686,36974,24583,27952,33072,42495,36851,30208,84197,28066,21294,32104,26328,33500,47691,23577,18371,17902,21691,22417,23092,20382,43012,39714,26018,41857,26428,31325,25041,22239,17194,14644,20735,20289,19155,18592,29412,19653,16142,28642,33079,23246,32142,26955,18152,14742,20828,22722,19793,26247,23310,13737,18341,29280,25493,21849,46384,26546,17468,23450,35690,32479,29183,24968,28516,16976,19745,28546,25777,32284,31078,26365,14616,17301,24322,23934,39617,22010,34422,19665,20128,24616,32005,25243,31043,30574,16950,28161,36362,31397,29334,33327,38163,29337,25414,32500,29641,39393,26102,27216,16051,17654,33950,30992,27691,24342,21757,16833,19088,33705,25303,27820,35373,28012,16138,17964,35446,34569,30981,33904,30883,23896,27003,32923,27327,36754,43106,37796,24376,36763,63355,59811,70389,66989,42841,28580,25835,32614,29101,31285,33773,30749,17275,21632,31483,26617,27525,36774,36582,35520,18094,39278,33538,41136,29084,26176,16588,17264,31947,40771,30242,21692,29867,27247,34163,68205,50914,54912,31184,27132,42009,35330,30818,28970,28575,26188,24958,18373,18027,20966,21382,23553,26267,30768,18100,16391,21595,26716,24599,25815,49900,29641,28689,24150,25810,33042,31159,25906,24303,22928,39974,48765,42933,33631,31422,24022,23565,35575,28625,31759,40212,35887,28148,23554,25849,28389,26288,25120,28881,15978,15887,28576,23556,32837,37127,27266,22987,22994,35124,27754,30932,23748,40510,27596,23102,31666,31878,31962,31029,42327,30117,24367,32638,34483,33225,30182,29124,23613,25246,28813,43404,35240,32194,48470,36914,34494,50212,51091,37872,36389,30123,24957,31255,40177,36791,46364,41136,38896,26150,23360,44149,58571,53071,41038,43975,18720,20766,30485,35887,33224,34711,29227,16437,16837,27425,28712,24950,44220,38452,16192,17989,27473,30580,22425,24494,32459,16104,22129,30202,47762,58896,49625,43995,40370,31486,45668,39819,55552,43229,64073,37846,35083,53511,118992,102905,83202,55872,29718,27209,49630,36599,33926,27869,26862,16106,21313,37429,30727,32959,26129,18678,18000,20444,27743,23582,29524,22895,19540,16218,16825,22209,19890,19675,20497,20328,12707,14122,19618,26635,25534,20964,24032,14464,10924,17221,22722,14883,16442,15329,9745,11656,11887,15749,17006,14472,15929,11239,9244,12098,13903,18422,13693,14414,7715,9769,18625,15808,18372,34971,29225,38968,19298,26792,25000,30006,21153,28799,32442,24746,26519,26405,30685,26358,25383,14713,27424,27206,22838,26683,32067,27083,15639,19564,23825,27188,25371,32573,27078,16356,17821,23919,26793,32483,39317,41358,19625,25555,28987,31252,30200,30476,26812,16101,16645,22661,20535,24663,20386,26062,11166,13317,17353,22765,22537,30365,39578,30180,29279,49466,54622,43656,33866,50730,35723,37769,44774,36102,33382,24220,25980,13383,13878,18189,17784,20685,22435,19001,10876,12285,19557,15285,17052,13838,10862,9373,12175,19282,20121,18652,17488,22660,11941,12855,17872,19481,24572,21340,20760,13126,12785,17703,17733,31854,27153,17544,10663,14652,18656,16433,19123,15549,17937,15914,11301,19123,14129,20656,16724,19314,9999,10015,14413,12732,15140,15223,11259,7045,8647,11057,13697,16299,13851,12712,7892,14545,15181,13251,15656,14679,14837,8386,9361,21513,21930,19530,11905,11016,19873,10733,11678,14143,14266,15837,16325,11090,9566,12827,22212,33347,20653,24116,12148,12703,16493,16429,14572,13181,26387,9087,10533,15272,12811,12482,21129,13385,7509,7903,14828,12152,14806,23686,20918,8012,8517,13240,13139,12129,14655,10973,7873,9220,15396,10267,13498,10771,11218,6482,8678,11657,18272,19213,12780,12037,6598,7270,13618,17571,18380,11865,10195,6194,7330,14014,12640,14949,31121,24026,10631,9037,13372,14504,16985,12872,12406,6035,6914,11003,29368,16344,20181,17203,10100,8963,10681,11095,12753,11088,10817,5481,7900,14600,18657,13072,13811,11480,7402,6774,15615,13808,13281,13371,10579,7405,8193,11998,9985,11718,14079,10396,5331,9504,19793,11408,11143,11877,13492,6553,7917,12008,9973,13648,9393,15165,5388,7098,27834,14873,12724,14448,21536,11541,10447,38364,44935,25254,19427,16418,10160,11160,17185,15758,22446,20998,17158,9561,12413,12693,18835,17295,37763,22711,13924,11546,19058,23857,27366,26007,22445,11886,12916,20888,25172,24397,14215,22923,9100,13745,19003,21696,20729,18116,23513,15534,15770,39856,36312,29910,27636,24421,17368,13000,40633,24780,26798,25579,19639,14387,16679,25225,23171,27869,22453,21029,13508,18831,21116,30027,25261,22992,26000,16014,16397,18427,39335,46342,30448,32336,16093,19331,42746,39821,50115,45834,43333,20602,17521,22320,24063,20851,25218,25752,11587,9344,31339,29245,22360,18492,25598,11423,16859,20668,23843,24674,21424,18604,11169,14802,18715,16798,21127,26155,39317,16399,19316,34512,35593,39106,38564,28181,20009,17595,21362,33354,28625,25414,21427,15174,15413,34074,49757,83239,65497,40186,23888,26254,70670,102803,68750,46990,59203,21610,35684,65717,62554,48213,59595,78320,46842,44717,49262,74216,66793,44480,41401,24739,27207,42700,36010,40827,34375,25231,17130,20051,34874,50705,34488,34440,33748,19968,21205,37261,36427,38319,30153,44129,52870,49084,43596,42848,41915,36006,49920,23097,20507,28283,24311,30277,32156,24139,19531,17335,26636,37841,48440,32712,33172,20620,18296,28698,25931,26088,25453,27805,13842,13800,27889,28186,39815,31573,28031,16712,19249,43851,46932,32803,41896,29197,15473,15628,25871,32722,26707,29510,27387,11641,17111,32401,33150,32811,25223,36188,14262,13534,20598,37116,34498,28955,27404,14121,13281,30006,39481,21103,25641,26188,9858,11170,43152,29201,22506,21232,24953,12653,17333,25468,20152,29757,41150,55418,20610,20553,39766,27850,26175,28708,25605,17080,22223,38095,41617,32525,27239,37004,19030,26652,42649,35606,27471,38316,30489,34692,18043,40781,31380,31293,40976,43061,31753,31759,108991,49300,41638,45298,33426,15746,22760,37079,30328,29962,35682,29351,13590,17741,25911,31613,32731,27626,42531,21431,18828,27682,39104,40290,32225,32293,12403,24592,27036,26667,35628,31030,49362,19061,18268,34618,28858,37049,33836,32491,16428,18121,32033,38076,40991,42710,35177,14409,20183,31400,29938,25078,36873,32059,15244,14788,37113,50221,40763,36106,29585,13305,14776,34254,28134,27671,30453,30327,16744,18178,43707,48864,38195,32791,36857,14443,18976,37499,31808,32264,31414,41470,19588,16721,38800,58542,40647,40628,49990,18185,34868,41185,46047,118593,63468,55177,29009,82571,117967,133673,123559,87617,78243,44333,46350,75536,74521,71731,106025,78474,44415,51712,80909,91657,71133,52260,54969,31634,36591,72681,67068,77200,149219,94535,44178,44126,110676,104824,85391,72074,56895,40423,51146,91020,68589,93866,97222,105634,51765,43148,65239,47115,33700,47055,52420,24107,29636,56188,43625,24520,46010,35611,22343,20525,51823,58686,63876,62777,62059,18861,20885,72979,53770,57806,54104,71889,50446,76790,126280,88734,53878,104105,52388,23889,22543,89007,47181,47432,41916,45733,27758,63092,115401,73002,49126,45302,55741,22448,27733,40079,37489,49340,37147,32698,17047,16537,27337,37326,28991,31668,49609,18354,16999,44046,92139,64597,52660,83611,29191,58398,70072,68095,50499,47750,65946,18206,30899,54061,54703,40353,31413,29588,13650,21330,25093,24096,34932,29029,19030,9863,12595,34583,30006,26704,24413,34199,16969,14764,29004,28176,47584,36852,45158,14381,36295,91262,48315,84214,44718,41657,24258,28797,34091,28040,29618,21277,12728,15259,14664,41396,55899,41720,31483,40915,17613,18090,32363,25806,28345,32876,26422,15775,18199,25816,26551,76984,69895,58199,42277,46286,63250,52609,45956,50408,44386,37899,49887,61761,36516,78086,70158,67548,45904,47518,45950,57450,49155,56023,57655,38998,37397,45820,46197,44545,57479,48857,38365,36626,55903,54700,50843,54844,69550,38008,36744,50367,55964,47318,37334,50952,38361,65537,65238,48823,51624,43892,45354,30038,35535,42065,44111,56249,50495,42616,30616,36746,45416,44282,57927,95912,86928,45525,49021,181746,98322,72162,72364,77946,47565,57515,69820,79218,66609,72627,104857,48509,54683,64823,68463,68896,69370,91295,56871,48100,35783,61039,56379,64052,59713,54004,64755,90529,72804,90905,104056,68665,48037,45852,72788,71658,67994,57818,82528,55377,73961,85707,69396,62137,58860,77843,51486,47986,66870,74777,61120,60131,60242,21501,24618,40213,45984,56377,45685,54786,34549,32798,52938,45782,60528,49457,38828,22864,22496,70684,47212,48045,75529,57738,26308,33371,60000,58986,71329,71415,83941,36769,73689,72569,76149,65354,74653,153125,110237,93710,71582,92213,72574,87306,99703,37780,47657,63508,101194,80807,54944,48161,24708,41709,61761,64528,62192,69674,60090];</script>
+<script>
+{
+const D0=Date.UTC(2018,0,1),DAY=864e5,N=C.length,TR=1825,VA=2190;
+const ds=i=>new Date(D0+i*DAY).toISOString().slice(0,10);
+const nf=(x,d=0)=>x.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pc=(x,d=1)=>(x>=0?'+':'−')+nf(Math.abs(100*x),d)+' %';
+const $=id=>document.getElementById(id);
+const P=(xs,ys)=>xs.map((x,i)=>(i?'L':'M')+x.toFixed(1)+','+ys[i].toFixed(1)).join('');
+const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+const std=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1))};
+const obs=[];
+const watch=(el,fn)=>{const ro=new ResizeObserver(fn);ro.observe(el);obs.push(ro)};
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+
+// features at index t (raw, past only)
+const ret=i=>C[i]/C[i-1]-1;
+function feats(t){
+  const w=C.slice(t-19,t+1),r=[];for(let i=t-19;i<=t;i++)r.push(ret(i));
+  return {ret_1:ret(t),ret_5:C[t]/C[t-5]-1,dist_ma20:C[t]/mean(w)-1,vol_20:std(r),vol_chg:Math.log(V[t]/V[t-1])};
+}
+
+// HERO
+const hs=$('hero');
+function drawHero(){
+  const W=hs.clientWidth,H=hs.clientHeight,m={l:46,r:8,t:30,b:24},sm=W<520;
+  const lo=Math.log(3000),hi=Math.log(130000);
+  const x=i=>m.l+(W-m.l-m.r)*i/(N-1),y=v=>m.t+(H-m.t-m.b)*(1-(Math.log(v)-lo)/(hi-lo));
+  const idx=[];for(let i=0;i<N;i+=3)idx.push(i);idx.push(N-1);
+  const ticks=[5000,10000,20000,50000,100000].map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#1b1309" stroke-opacity=".15"/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end" fill="#1b1309">${v>=1000?v/1000+'k':v}</text>`).join('');
+  const zone=(a,b,f,lab,lab2)=>`<rect x="${x(a)}" y="${m.t-26}" width="${x(b)-x(a)}" height="${H-m.t-m.b+26}" fill="${f}"/><text x="${x(a)+6}" y="${m.t-10}" fill="#1b1309" font-weight="700">${sm?lab2:lab}</text>`;
+  const yrs=[2018,2019,2020,2021,2022,2023,2024,2025].map(yr=>{const i=Math.round((Date.UTC(yr,0,1)-D0)/DAY);return `<text x="${x(i)+3}" y="${H-6}" fill="#1b1309" opacity=".75">${sm?"'"+String(yr).slice(2):yr}</text>`}).join('');
+  hs.innerHTML=zone(0,TR,'rgba(255,255,255,0)','Train 2018–2022 · 1.826 días','Train')+zone(TR+1,VA,'rgba(255,255,255,.35)','Val 2023','Val')+zone(VA+1,N-1,'rgba(27,19,9,.14)','Test 2024–oct 2025','Test')+ticks+yrs+
+    `<path d="${P(idx.map(x),idx.map(i=>y(C[i])))}" fill="none" stroke="#1b1309" stroke-width="2"/>`;
+}
+watch(hs,drawHero);
+
+// PASO 1: reader
+const rdT=$('rdT'),rdM=$('rdM');
+function rd(ok){
+  $('rdA').classList.toggle('on',!ok);$('rdB').classList.toggle('on',ok);
+  rdT.innerHTML=ok?'<tr><th>Date</th><th class="n">Close</th><th class="n">Volume</th></tr><tr><td>2025-10-31</td><td class="n">109556.16</td><td class="n">60090359560</td></tr><tr><td>2025-10-30</td><td class="n">108305.55</td><td class="n">69673964814</td></tr><tr><td class="mut">dtype</td><td class="n">float64</td><td class="n">int64</td></tr>'
+    :'<tr><th>Fecha;Apertura;Maximo;Mi­nimo;Cierre;…</th></tr><tr><td><code>31-oct-25;108.304,41;111.031,82;…</code></td></tr><tr><td class="mut">1 columna, dtype object</td></tr>';
+  rdM.textContent=ok?'Bien leído. Falta: renombrar columnas, convertir fechas en español y ordenar ascendente.':'Todo en una sola columna de texto. Con encoding UTF-8 por defecto puede incluso fallar con UnicodeDecodeError.';
+}
+$('rdA').onclick=()=>rd(false);$('rdB').onclick=()=>rd(true);rd(false);
+
+// PASO 2: windows
+const fs=$('ffig'),fT=$('fT');let leak=false;
+fT.min=60;fT.max=N-16;fT.value=1700;
+function drawF(){
+  const t=+fT.value,a=t-45,b=t+15,W=fs.clientWidth,H=fs.clientHeight,m={l:8,r:8,t:12,b:22};
+  const seg=C.slice(a,b+1),lo=Math.min(...seg)*.98,hi=Math.max(...seg)*1.02;
+  const x=i=>m.l+(W-m.l-m.r)*(i-a)/(b-a),y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
+  const wa=leak?t-9:t-19,wb=leak?t+10:t,ix=[];for(let i=a;i<=t;i++)ix.push(i);const fx=[];for(let i=t;i<=b;i++)fx.push(i);
+  fs.innerHTML=`<rect x="${x(t)}" y="${m.t}" width="${x(b)-x(t)}" height="${H-m.t-m.b}" fill="var(--line)" opacity=".5"/>
+  <text x="${Math.min(x(t)+6,W-60)}" y="${H-6}" fill="var(--mut)">futuro</text>
+  <rect x="${x(wa)}" y="${m.t}" width="${x(wb)-x(wa)}" height="${H-m.t-m.b}" fill="${leak?'var(--sell)':'var(--btc)'}" opacity=".22"/>
+  <text x="${x(wa)+4}" y="${m.t+14}" fill="var(--ink)">${leak?'ventana centrada':'ventana 20 días'}</text>
+  <path d="${P(ix.map(x),ix.map(i=>y(C[i])))}" fill="none" stroke="var(--ink)" stroke-width="2"/>
+  <path d="${P(fx.map(x),fx.map(i=>y(C[i])))}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 4" opacity="${leak?1:.35}"/>
+  <line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--btc2)" stroke-width="2"/><circle cx="${x(t)}" cy="${y(C[t])}" r="5" fill="var(--btc)"/>`;
+  $('fD').textContent=ds(t);
+  const f=feats(t);
+  const rows=[['ret_1',pc(f.ret_1,2)],['ret_5',pc(f.ret_5,2)],['dist_ma20',pc(f.dist_ma20,2)],['vol_20',nf(f.vol_20,4)],['vol_chg',nf(f.vol_chg,3)]];
+  if(leak){const w=C.slice(t-9,t+11);rows[2]=['dist_ma20 centrada',pc(C[t]/mean(w)-1,2)];rows.push(['ret_1 de mañana',pc(ret(t+1),2)])}
+  $('fK').innerHTML=rows.map(([k,v],i)=>`<div${leak&&i>=2&&(i==2||i==5)?' style="border-color:var(--sell)"':''}><small>${k}</small><b>${v}</b></div>`).join('');
+  $('fL').textContent='Modo fuga: '+(leak?'ON':'OFF');$('fL').classList.toggle('on',leak);
+  $('fLm').textContent=leak?'rolling(center=True) y shift(-1) usan días posteriores a la decisión: en backtest parece magia, en la realidad no existe.':'Todas las ventanas terminan en el día de decisión.';
+}
+fT.oninput=drawF;$('fL').onclick=()=>{leak=!leak;drawF()};watch(fs,drawF);
+
+// PASO 3-4: split + scaler
+const ss=$('sfig');let rnd=false;
+function drawS(){
+  const W=ss.clientWidth,H=ss.clientHeight,bins=Math.max(60,Math.floor(W/5)),bw=W/bins,g=rng(7);
+  const col=k=>['var(--ink)','var(--val)','var(--btc)'][k];
+  let out='';for(let j=0;j<bins;j++){const i=Math.floor(j*N/bins);let k=i<=TR?0:i<=VA?1:2;if(rnd){const u=g();k=u<.64?0:u<.77?1:2}out+=`<rect x="${(j*bw).toFixed(1)}" y="4" width="${(bw+.5).toFixed(1)}" height="${H-26}" fill="${col(k)}" opacity="${k?1:.75}"/>`}
+  out+=`<text x="2" y="${H-5}" fill="var(--mut)">2018</text><text x="${W-2}" y="${H-5}" text-anchor="end" fill="var(--mut)">oct 2025</text>`;
+  ss.innerHTML=out;
+  $('sT').classList.toggle('on',!rnd);$('sR').classList.toggle('on',rnd);
+  $('sM').textContent=rnd?'Días de 2025 acaban en train: la red aprende del futuro y la validación miente.':'Negro: train 1.826 días · azul: validación 365 · naranja: test 670.';
+}
+$('sT').onclick=()=>{rnd=false;drawS()};$('sR').onclick=()=>{rnd=true;drawS()};watch(ss,drawS);
+{
+  const F={},keys=['ret_1','ret_5','dist_ma20','vol_20','vol_chg'];keys.forEach(k=>F[k]=[]);
+  for(let t=20;t<N;t++){const f=feats(t);keys.forEach(k=>F[k].push([t,f[k]]))}
+  const part=(k,a,b)=>F[k].filter(([t])=>t>=a&&t<=b).map(p=>p[1]);
+  $('scT').innerHTML='<thead><tr><th>Variable</th><th class="n">Train</th><th class="n">Val</th><th class="n">Test</th></tr></thead><tbody>'+keys.map(k=>{
+    const tr=part(k,0,TR),m=mean(tr),s=std(tr),z=a=>(mean(a)-m)/s;
+    const c=v=>`<td class="n${Math.abs(v)>.5?' neg':''}">${nf(v,2)}</td>`;
+    return `<tr><td><code>${k}</code></td>${c(0)}${c(z(part(k,TR+1,VA)))}${c(z(part(k,VA+1,N-1)))}</tr>`}).join('')+'</tbody>';
+}
+
+// PASO 5-6: market game
+const ms=$('mfig');let G;
+function newG(){const g=rng(Date.now()%1e9);const s=25+Math.floor(g()*(TR-60));G={s,t:s,cash:1e4,btc:0,pos:0,tr:0,fees:0,last:null,marks:[],done:false};drawM()}
+const val=t=>G.cash+G.btc*C[t];
+function act(a){
+  if(G.done)return;const fee=+$('mF').value/100,p=C[G.t],v0=val(G.t);let note='';
+  if(a==1&&G.pos==0){G.fees+=G.cash*fee;G.btc=G.cash*(1-fee)/p;G.cash=0;G.pos=1;G.tr++;G.marks.push([G.t,1])}
+  else if(a==2&&G.pos==1){const g=G.btc*p;G.fees+=g*fee;G.cash=g*(1-fee);G.btc=0;G.pos=0;G.tr++;G.marks.push([G.t,2])}
+  else if(a!=0)note=' Acción inválida: se trata como mantener.';
+  G.t++;G.last=Math.log(val(G.t)/v0);G.note=note;if(G.t>=G.s+30)G.done=true;drawM();
+}
+function drawM(){
+  const W=ms.clientWidth,H=ms.clientHeight,m={l:8,r:8,t:10,b:20},a=G.s-20,b=G.s+30;
+  const seg=C.slice(a,b+1),lo=Math.min(...seg)*.97,hi=Math.max(...seg)*1.03;
+  const x=i=>m.l+(W-m.l-m.r)*(i-a)/(b-a),y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo)),ix=[];for(let i=a;i<=G.t;i++)ix.push(i);
+  ms.innerHTML=(G.done?'':`<rect x="${x(G.t)+4}" y="${m.t}" width="${Math.max(0,x(b)-x(G.t)-4)}" height="${H-m.t-m.b}" fill="var(--line)" opacity=".6"/><text x="${Math.min(x(G.t)+10,W-120)}" y="${H/2}" fill="var(--mut)">futuro desconocido</text>`)+
+  `<line x1="${x(G.s)}" x2="${x(G.s)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--mut)" stroke-dasharray="2 3"/><text x="${x(G.s)+4}" y="${H-5}" fill="var(--mut)">inicio ${ds(G.s)}</text>
+  <path d="${P(ix.map(x),ix.map(i=>y(C[i])))}" fill="none" stroke="var(--ink)" stroke-width="2"/>`+
+  G.marks.map(([t,k])=>k==1?`<path d="M${x(t)-6},${y(C[t])+14}l6,-9l6,9z" fill="var(--buy)"/>`:`<path d="M${x(t)-6},${y(C[t])-14}l6,9l6,-9z" fill="var(--sell)"/>`).join('')+
+  `<circle cx="${x(G.t)}" cy="${y(C[G.t])}" r="5" fill="var(--btc)"/>`;
+  const v=val(G.t);
+  $('mK').innerHTML=[['Día',`${G.t-G.s} / 30`],['Posición',G.pos?'dentro (BTC)':'fuera ($)'],['Valor cartera',nf(v)+' $'],['Recompensa último paso',G.last==null?'—':nf(G.last,4)],['Retorno episodio',pc(v/1e4-1)],['Buy-and-hold',pc(C[G.t]/C[G.s]*(1-+$('mF').value/100)-1)],['Operaciones',G.tr],['Costes pagados',nf(G.fees,2)+' $']].map(([k,s])=>`<div><small>${k}</small><b>${s}</b></div>`).join('');
+  const f=feats(G.t);$('mS0').textContent=`[${[f.ret_1,f.ret_5,f.dist_ma20,f.vol_20,f.vol_chg].map(z=>z.toFixed(3)).join(', ')}, ${G.pos}]`;
+  $('mM').textContent=G.done?`Fin del episodio (done = True). Retorno ${pc(v/1e4-1)} frente a ${pc(C[G.t]/C[G.s]-1)} del precio.`:(G.note||'Decides con el cierre de hoy; la recompensa llega con el cierre de mañana.');
+}
+$('mH').onclick=()=>act(0);$('mB').onclick=()=>act(1);$('mS').onclick=()=>act(2);$('mN').onclick=newG;
+$('mF').oninput=()=>{$('mFv').textContent=nf(+$('mF').value,2)+' %';drawM()};$('mFv').textContent='0,10 %';
+newG();watch(ms,drawM);
+
+// PASO 7: DQN flow
+let step=0,buf=0,busy=false;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const order=['n0','n1','n2','n3','n5','n4','n3'];
+const clear=()=>document.querySelectorAll('.nd').forEach(n=>n.classList.remove('on','cp2'));
+$('dC').oninput=()=>$('dCv').textContent=$('dC').value;$('dCv').textContent=$('dC').value;
+$('dS').onclick=()=>{
+  if(busy)return;busy=true;step++;buf=Math.min(buf+1,50000);$('bz').textContent=buf;
+  const C2=+$('dC').value,sync=step%C2==0;
+  const fin=()=>{clear();if(sync){$('n5').classList.add('cp2');$('n3').classList.add('cp2')}
+    $('dM').textContent=`Paso ${step}: tupla guardada, minibatch muestreado, gradiente aplicado a θ.`+(sync?` Paso múltiplo de ${C2}: θ⁻ ← θ (copia de pesos).`:` Red objetivo congelada (próxima copia en el paso ${Math.ceil(step/C2)*C2}).`);busy=false};
+  if(reduce){fin();return}
+  order.forEach((id,k)=>setTimeout(()=>{clear();$(id).classList.add('on')},k*260));setTimeout(fin,order.length*260);
+};
+$('dR').onclick=()=>{step=0;buf=0;$('bz').textContent=0;clear();$('dM').textContent='Pulsa “Un paso”.'};
+function calc(){
+  const r=+$('cR').value,g=+$('cG').value,q=+$('cQ').value,s=+$('cS').value,d=$('cD').checked;
+  const y=r+g*q*(d?0:1),e=y-s,h=Math.abs(e)<1?.5*e*e:Math.abs(e)-.5;
+  $('cO').innerHTML=`y = ${nf(r,4)} + ${nf(g,2)} · ${nf(q,4)} · ${d?0:1} = <b>${nf(y,4)}</b><br>error TD = y − Q(s,a) = ${nf(e,4)} · Huber = ${nf(h,6)}`;
+}
+['cR','cG','cQ','cS','cD'].forEach(id=>$(id).oninput=calc);calc();
+
+// PASO 8: epsilon
+const es=$('efig');
+function drawE(){
+  const d=+$('eD').value,mn=+$('eM').value,E=+$('eE').value,W=es.clientWidth,H=es.clientHeight,m={l:36,r:10,t:10,b:24};
+  $('eDv').textContent=d.toFixed(3);$('eMv').textContent=mn.toFixed(2);$('eEv').textContent=E;
+  const e=[];let v=1,hit=-1;for(let i=0;i<E;i++){v=Math.max(mn,v*d);e.push(v);if(hit<0&&v<=mn)hit=i}
+  const x=i=>m.l+(W-m.l-m.r)*i/(E-1),y=v=>m.t+(H-m.t-m.b)*(1-v);
+  es.innerHTML=[0,.5,1].map(t=>`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" fill="var(--mut)">${nf(t,1)}</text>`).join('')+
+  `<path d="${P(e.map((_,i)=>x(i)),e.map(y))}" fill="none" stroke="var(--btc)" stroke-width="3"/>`+
+  (hit>=0?`<line x1="${x(hit)}" x2="${x(hit)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--ink)" stroke-dasharray="3 3"/>`:'')+
+  `<text x="${m.l}" y="${H-6}" fill="var(--mut)">episodio 1</text><text x="${W-m.r}" y="${H-6}" text-anchor="end" fill="var(--mut)">${E}</text>`;
+  const pct=hit<0?null:Math.round(100*(hit+1)/E);
+  $('eO').textContent=hit<0?`ε termina en ${nf(e[E-1],2)}: no llega al mínimo, el final sigue explorando demasiado.`:`ε llega a ${nf(mn,2)} en el episodio ${hit+1} (${pct} % del entrenamiento).`+(pct<30?' Demasiado pronto: casi no explora.':pct>85?' Muy tarde: poca explotación.':' Buen rango.');
+}
+['eD','eM','eE'].forEach(id=>$(id).oninput=drawE);watch(es,drawE);
+
+// PASO 10: backtest
+const bs=$('bfig'),T0=VA+1,TN=N-1;let seed=1;
+function sim(pol,fee){let cash=1e4,btc=0,pos=0,tr=0;const v=[1e4];for(let t=T0;t<TN;t++){const a=pol(t,pos),p=C[t];
+  if(a==1&&!pos){btc=cash*(1-fee)/p;cash=0;pos=1;tr++}else if(a==2&&pos){cash=btc*p*(1-fee);btc=0;pos=0;tr++}v.push(cash+btc*C[t+1])}return{v,tr}}
+const met=r=>{let pk=r.v[0],dd=0;r.v.forEach(x=>{pk=Math.max(pk,x);dd=Math.min(dd,x/pk-1)});return{fin:r.v[r.v.length-1],ret:r.v[r.v.length-1]/1e4-1,tr:r.tr,dd}};
+const ma50=t=>mean(C.slice(t-49,t+1));
+const pols={bh:()=>1,ma:t=>C[t]>ma50(t)?1:2,rnd:s=>{const g=rng(s);return()=>Math.floor(g()*3)}};
+function drawB(){
+  const fee=+$('bF').value/100;$('bFv').textContent=nf(+$('bF').value,2)+' %';
+  const R=[['Buy-and-hold',sim(pols.bh,fee),'var(--ink)'],['Regla media 50 (ejemplo)',sim(pols.ma,fee),'var(--val)'],[`Aleatoria (semilla ${seed})`,sim(pols.rnd(seed),fee),'var(--btc)']];
+  const many=[];for(let k=100;k<200;k++)many.push(met(sim(pols.rnd(k),fee)));
+  const W=bs.clientWidth,H=bs.clientHeight,m={l:44,r:8,t:10,b:22},n=TN-T0+1;
+  const all=R.flatMap(r=>r[1].v),lo=Math.min(...all)*.95,hi=Math.max(...all)*1.03;
+  const x=i=>m.l+(W-m.l-m.r)*i/(n-1),y=v=>m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo));
+  const tk=[10000,20000,30000,40000].filter(v=>v>lo&&v<hi);
+  bs.innerHTML=tk.map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end" fill="var(--mut)">${v/1000}k</text>`).join('')+
+    R.map(([_,r,c])=>`<path d="${P(r.v.map((_,i)=>x(i)),r.v.map(y))}" fill="none" stroke="${c}" stroke-width="2"/>`).join('')+
+    `<text x="${m.l}" y="${H-5}" fill="var(--mut)">ene 2024</text><text x="${W-m.r}" y="${H-5}" text-anchor="end" fill="var(--mut)">oct 2025</text>`;
+  const avg=k=>mean(many.map(o=>o[k]));
+  const row=(nm,c,o)=>`<tr><td><span style="color:${c}">■</span> ${nm}</td><td class="n">${nf(o.fin)} $</td><td class="n ${o.ret>=0?'pos':'neg'}">${pc(o.ret)}</td><td class="n">${nf(o.tr)}</td><td class="n neg">${pc(o.dd)}</td></tr>`;
+  $('bT').innerHTML='<thead><tr><th>Política</th><th class="n">Valor final</th><th class="n">Retorno</th><th class="n">Ops</th><th class="n">Max DD</th></tr></thead><tbody>'+
+    R.map(([nm,r,c])=>row(nm,c,met(r))).join('')+row('Aleatoria (media 100)','var(--mut)',{fin:avg('fin'),ret:avg('ret'),tr:avg('tr'),dd:avg('dd')})+'</tbody>';
+}
+$('bF').oninput=drawB;$('bS').onclick=()=>{seed++;drawB()};watch(bs,drawB);
+
+// PASO 11: yearly returns
+{
+  const ys=[];for(let yr=2018;yr<=2025;yr++){const a=Math.round((Date.UTC(yr,0,1)-D0)/DAY),b=Math.min(N-1,Math.round((Date.UTC(yr,11,31)-D0)/DAY));ys.push([yr,C[b]/C[a]-1,a<=TR?'var(--ink)':a<=VA?'var(--val)':'var(--btc)'])}
+  const mx=Math.max(...ys.map(r=>Math.abs(r[1])));
+  $('yB').innerHTML=ys.map(([yr,r,c])=>{const w=50*Math.abs(r)/mx;return `<div class="r"><span class="num">${yr}</span><div class="t"><i style="background:${c};${r>=0?'left:50%':'right:50%'};width:${w}%"></i></div><span class="num ${r>=0?'pos':'neg'}" style="text-align:right">${pc(r,0)}</span></div>`}).join('');
+}
+
+// copy buttons
+document.querySelectorAll('.pw').forEach(w=>{const b=document.createElement('button');b.className='cp';b.textContent='Copiar';b.type='button';
+  b.onclick=()=>{navigator.clipboard.writeText(w.querySelector('pre').innerText).then(()=>{b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar',1500)}).catch(()=>{b.textContent='No se pudo'})};w.appendChild(b)});
+}
+</script>
+<script>
+{const K='bitcoin-dqn-check',boxes=[...document.querySelectorAll('#chk input')];
+let done=[];try{done=JSON.parse(localStorage.getItem(K)||'[]')}catch{}
+boxes.forEach((b,i)=>b.checked=!!done[i]);
+const prog=()=>window.atlasProgress?.(boxes.filter(b=>b.checked).length,boxes.length,'tareas');
+document.getElementById('chk').onchange=()=>{try{localStorage.setItem(K,JSON.stringify(boxes.map(b=>b.checked)))}catch{}prog()};
+prog();}
+</script>
+</body>
+</html>
